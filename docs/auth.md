@@ -168,10 +168,12 @@ ADMIN_EMAILS=admin@example.com
 ```
 
 Comma-separated, case-insensitive. Grants the `ADMIN` role
-automatically the first time an address in this list is provisioned
-or signs in, **and** is what makes an address eligible for the
-bootstrap above. Set this before first boot to the addresses that
-should start as admins.
+automatically when an address in this list is **first provisioned**
+(its account is created), **and** is what makes an address eligible
+for the bootstrap above. Set this before first boot to the addresses
+that should start as admins. Note: adding an address that already has
+an account does not retroactively promote it — role is assigned only
+at account creation.
 
 ## 5. Quick recipes
 

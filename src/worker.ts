@@ -1,7 +1,7 @@
-import { Worker } from "bullmq";
 import { SMTPServer } from "smtp-server";
 import { assertRequiredEnv } from "./lib/env";
-import { connectionOptions, upsertPollInboxScheduler, removePollInboxScheduler, workerConcurrency, resolvePollIntervalSec } from "./lib/queue";
+import { upsertPollInboxScheduler, removePollInboxScheduler, workerConcurrency, resolvePollIntervalSec } from "./lib/queue";
+import { selectDriver } from "./lib/queue/index";
 import { registeredProcessors } from "./jobs/registry";
 import { startInboundSmtp } from "./inbound-smtp";
 import { closeEmailPdfBrowser } from "./lib/email-pdf";
@@ -17,12 +17,13 @@ import "./jobs/send-notification";
 // workers or the inbound SMTP listener.
 assertRequiredEnv();
 
-const workers: Worker[] = [];
+// Driver-agnostic (Plan 2026-08-23, Task 7): this process is what an operator runs under
+// WORKER_MODE=external, on either the Redis (BullMqDriver) or Postgres (PgDriver) driver —
+// selectDriver() resolves which one from QUEUE_DRIVER/REDIS_URL, same as the web process's
+// embedded worker (src/lib/queue/embedded-worker.ts) does.
+const driver = selectDriver();
 for (const [queueName, handler] of registeredProcessors()) {
-  const w = new Worker(queueName, handler, { connection: connectionOptions(), concurrency: workerConcurrency(queueName) });
-  w.on("failed", (job, err) => console.error(`[worker] ${queueName} job ${job?.id} failed:`, err.message));
-  w.on("error", (err) => console.error(`[worker] ${queueName} error:`, err.message));
-  workers.push(w);
+  driver.process(queueName, handler, workerConcurrency(queueName));
   console.log(`[worker] listening on ${queueName}`);
 }
 
@@ -53,7 +54,7 @@ if (process.env.SMTP_INBOUND_ENABLED === "1") {
 });
 
 async function shutdown() {
-  await Promise.all(workers.map((w) => w.close()));
+  await driver.close();
   if (inboundSmtp) await new Promise<void>((resolve) => inboundSmtp!.close(() => resolve()));
   // Plan 17: releases the lazily-launched per-process Chromium instance (if one was ever
   // launched) — a no-op, and never throws, when email-body PDF rendering was never used.

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { db } from "@/lib/db";
 import { PgDriver } from "@/lib/queue/pg-driver";
 
@@ -22,7 +22,7 @@ describe("PgDriver", () => {
   it("retries with exponential backoff then marks FAILED at exhaustion", async () => {
     const d = new PgDriver();
     d.process("send-email", async () => { throw new Error("boom"); }, 1);
-    await d.enqueue("send-email", { kind: "report-submitted", reportId: "x" }, { attempts: 2, backoffMs: 1 });
+    await d.enqueue("send-email", { kind: "report-submitted", reportId: "x" }, { attempts: 2, backoffMs: 3_600_000 });
     await drain(d, "send-email"); // attempt 1 fails -> PENDING with future runAt
     let row = await db.job.findFirst({ where: { queue: "send-email" } });
     expect(row?.attemptsMade).toBe(1);

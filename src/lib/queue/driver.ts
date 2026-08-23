@@ -10,7 +10,7 @@ export type JobOpts = {
 
 export interface QueueDriver {
   enqueue(queue: string, data: JobData, opts: JobOpts): Promise<void>;
-  process(queue: string, handler: JobHandler, concurrency: number): void;
+  process(queue: string, handler: JobHandler, concurrency: number, removeOnFail?: number): void;
   upsertScheduler(id: string, queue: string, everySec: number): Promise<void>;
   removeScheduler(id: string): Promise<void>;
   close(): Promise<void>;

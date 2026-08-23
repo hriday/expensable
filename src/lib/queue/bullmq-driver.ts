@@ -28,7 +28,7 @@ export class BullMqDriver implements QueueDriver {
     await this.queue(queue).add(queue, data, toBullJobsOptions(opts));
   }
 
-  process(queue: string, handler: JobHandler, concurrency: number): void {
+  process(queue: string, handler: JobHandler, concurrency: number, _removeOnFail?: number): void {
     const w = new Worker(queue, async (job) => handler({ data: job.data, attemptsMade: job.attemptsMade, opts: { attempts: job.opts?.attempts } }),
       { connection: connectionOptions(), concurrency });
     w.on("failed", (job, err) => console.error(`[worker] ${queue} job ${job?.id} failed:`, err.message));

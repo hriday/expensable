@@ -8,7 +8,13 @@ export async function hashPassword(pw: string): Promise<string> {
 }
 
 export async function verifyPassword(hash_: string, pw: string): Promise<boolean> {
-  return verify(hash_, pw);
+  try {
+    return await verify(hash_, pw);
+  } catch {
+    // A malformed/unparseable stored hash (corrupted DB value, non-argon2
+    // string, etc.) means "does not match" — never let it crash the caller.
+    return false;
+  }
 }
 
 export function assertPasswordPolicy(pw: string): void {

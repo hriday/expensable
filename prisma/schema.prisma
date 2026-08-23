@@ -69,6 +69,13 @@ model User {
   email                String          @unique
   displayName          String
   role                 Role            @default(EMPLOYEE)
+  // Pluggable auth (Spec B Task 1): password-based login hash (bcrypt/argon2, set by
+  // src/lib/auth-password.ts once written in a later task). Null for accounts that have
+  // never set a password (Entra-only, or a password-capable account that hasn't set one
+  // yet). AuthIdentity below is the general per-provider link table (Entra/Google/OIDC/
+  // password); entraOid stays as the legacy Entra-specific column for now — see Task 3.
+  passwordHash         String?
+  identities           AuthIdentity[]
   // M4 (session revocation): an offboarded/disabled account's session must stop working
   // without waiting for JWT expiry — the session callback in src/auth.ts checks this on
   // every session read and returns a session with no user.id when true. Admin-toggled via
@@ -96,6 +103,22 @@ model User {
 
   @@index([managerId])
   @@index([departmentId])
+}
+
+// Pluggable auth (Spec B Task 1): general per-provider identity link, one row per
+// (provider, external subject) a user has authenticated with. Coexists with the legacy
+// User.entraOid column for this task; entraOid's removal (once src/lib/users.ts's
+// syncUserFromEntra no longer queries it) is deferred to Task 3.
+model AuthIdentity {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider  String // "microsoft-entra-id" | "google" | "oidc" | "password"
+  subject   String // provider stable subject; for "password", the userId
+  createdAt DateTime @default(now())
+
+  @@unique([provider, subject])
+  @@index([userId])
 }
 
 // Sage LOCATION_ID dimension, stamped on every receipt at creation time (default entity)

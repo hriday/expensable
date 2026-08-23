@@ -71,4 +71,23 @@ describe("isOAuthSignInAllowed", () => {
     await expect(isOAuthSignInAllowed({ email: "x@other.com", emailVerified: true })).resolves.toBe(true);
     expect(db.user.findUnique).toHaveBeenCalledWith({ where: { email: "x@other.com" }, select: { id: true } });
   });
+
+  it("does not throw and returns false for an absent/empty email", async () => {
+    await expect(isOAuthSignInAllowed({ email: undefined as unknown as string, emailVerified: true })).resolves.toBe(false);
+    await expect(isOAuthSignInAllowed({ email: "", emailVerified: true })).resolves.toBe(false);
+  });
+
+  it("denies emailVerified passed as the string \"false\" (must be strict === true, no truthy coercion)", async () => {
+    await expect(
+      isOAuthSignInAllowed({ email: "x@acme.com", emailVerified: "false" as unknown as boolean }),
+    ).resolves.toBe(false);
+  });
+
+  it("admits a boolean-true, domain-allowed, mixed-case email case-insensitively", async () => {
+    await expect(isOAuthSignInAllowed({ email: "User@ACME.com", emailVerified: true })).resolves.toBe(true);
+  });
+
+  it("denies a malformed multi-@ email", async () => {
+    await expect(isOAuthSignInAllowed({ email: "a@b@acme.com", emailVerified: true })).resolves.toBe(false);
+  });
 });

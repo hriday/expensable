@@ -114,30 +114,34 @@ describe("resolveOrProvisionUser", () => {
     expect(await db.authIdentity.count({ where: { userId: first.id } })).toBe(1);
   });
 
-  // Covers provision.ts's branch-3 P2002 recovery: when the (email, identity)
-  // rows already exist, a call for that same email+subject must return the
-  // existing user without throwing and without creating a duplicate.
-  it("recovers from an already-existing user+identity (P2002 race path) without throwing or duplicating", async () => {
-    const existing = await db.user.create({
-      data: {
+  // Genuinely exercises provision.ts's branch-3 P2002 recovery. Neither the
+  // user nor either identity exists up front, so BOTH concurrent calls fall
+  // through branch-1 (no identity) and branch-2 (no user) and race to
+  // `db.user.create` on the same unique email: exactly one wins, the other
+  // catches P2002 and recovers (findUnique winner + upsert its own identity).
+  // Different subjects → two identities linked to the single surviving user.
+  it("recovers from a concurrent create race (P2002 catch) → one user, two identities", async () => {
+    const [a, b] = await Promise.all([
+      resolveOrProvisionUser({
         email: "raced@provlink.test",
-        displayName: "Raced Person",
-        role: Role.EMPLOYEE,
-        identities: { create: { provider: ENTRA, subject: "entra-sub-6" } },
-      },
-    });
+        emailVerified: true,
+        provider: "google",
+        subject: "race-s1",
+        name: "Raced Person",
+      }),
+      resolveOrProvisionUser({
+        email: "raced@provlink.test",
+        emailVerified: true,
+        provider: ENTRA,
+        subject: "race-s2",
+        name: "Raced Person",
+      }),
+    ]);
 
-    const resolved = await resolveOrProvisionUser({
-      email: "raced@provlink.test",
-      emailVerified: true,
-      provider: ENTRA,
-      subject: "entra-sub-6",
-      name: "Raced Person",
-    });
-
-    expect(resolved.id).toBe(existing.id);
+    expect(a.id).toBe(b.id); // both resolved to the single winner
     expect(await db.user.count({ where: { email: "raced@provlink.test" } })).toBe(1);
-    expect(await db.authIdentity.count({ where: { provider: ENTRA, subject: "entra-sub-6" } })).toBe(1);
+    const idents = await db.authIdentity.findMany({ where: { userId: a.id }, orderBy: { provider: "asc" } });
+    expect(idents.map((i) => `${i.provider}:${i.subject}`)).toEqual([`google:race-s1`, `${ENTRA}:race-s2`]);
   });
 });
 

@@ -1,0 +1,319 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { formatMoney } from "@/lib/format";
+
+// Matches GET /api/finance/sage's per-report shape exactly (owner is a flattened
+// displayName string, not {displayName} — read from the route, not assumed).
+type ReportRow = {
+  id: string;
+  name: string;
+  owner: string;
+  total: number;
+  receiptCount: number;
+  decidedAt: string | null;
+  paidAt: string | null;
+  paidByName: string | null;
+  // Plan 18 Task 2: distinct Sage LOCATION_ID codes across this report's receipts, sorted.
+  // More than one means the report needs its receipts reassigned to a single entity before
+  // exporting cleanly — see EntityChip below.
+  entityCodes: string[];
+};
+
+// Plan 18 Task 2: a single chip when the report's receipts all share one entity; a visually
+// distinct "mixed" (amber-family, same precedent as ApprovalCard's escalation badge) chip
+// listing every code when they don't — so finance sees at a glance which reports need a
+// receipt moved (via the report page's per-receipt entity control) before exporting.
+function EntityChip({ codes }: { codes: string[] }) {
+  if (codes.length === 0) return null;
+  const mixed = codes.length > 1;
+  return (
+    <span
+      className={
+        mixed
+          ? "inline-block rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
+          : "inline-block rounded-full bg-inset px-2 py-0.5 text-xs font-medium text-ink-2"
+      }
+      title={mixed ? "Receipts on multiple entities — reassign before exporting" : undefined}
+    >
+      {codes.join(" ")}
+    </span>
+  );
+}
+
+type Lists = { exportable: ReportRow[]; exported: ReportRow[] };
+
+const EMPTY: Lists = { exportable: [], exported: [] };
+
+function toggleId(set: Set<string>, id: string): Set<string> {
+  const next = new Set(set);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  return next;
+}
+
+export function SageExport() {
+  const [lists, setLists] = useState<Lists>(EMPTY);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedExportable, setSelectedExportable] = useState<Set<string>>(new Set());
+  const [selectedExported, setSelectedExported] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [paidInFlight, setPaidInFlight] = useState<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/finance/sage");
+      const json = await res.json().catch(() => null);
+      if (!mountedRef.current) return;
+      if (!res.ok || json === null) {
+        setError(json?.error ?? "Failed to load Sage export lists");
+        return;
+      }
+      setLists(json);
+    } catch {
+      if (!mountedRef.current) return;
+      setError("Failed to load Sage export lists — check your connection");
+    } finally {
+      if (mountedRef.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  // POST-download flow: fetch -> !ok parses the JSON error and surfaces it verbatim (Global
+  // Constraints: esp. the missing-sage-code offender list must not be reworded); ok streams
+  // the CSV as a blob -> object URL -> temporary <a download> click -> revoke. Then refresh
+  // both lists so an export moves its reports from "exportable" to "already exported".
+  async function handleExport(reportIds: string[], reexport: boolean) {
+    if (reportIds.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const url = reexport ? "/api/finance/sage?reexport=1" : "/api/finance/sage";
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reportIds }),
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        setError(json?.error ?? "Export failed");
+        return;
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = `sage-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objectUrl);
+      setSelectedExportable(new Set());
+      setSelectedExported(new Set());
+      await refresh();
+    } catch {
+      setError("Export failed — check your connection");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // PATCHes /api/finance/reports/[id]/paid. Optimistically flips the row's paidAt before
+  // the request resolves (mirrors the pattern in Report reason edits elsewhere: instant
+  // feedback, revert on failure), disables the row's checkbox for the duration via
+  // paidInFlight, and surfaces the server's error verbatim on failure instead of guessing.
+  // On success it re-fetches both lists so paidByName reflects the actor the server
+  // actually recorded (the PATCH response only returns paidAt).
+  async function togglePaid(row: ReportRow) {
+    const nextPaid = row.paidAt === null;
+    const previous = row;
+    setPaidInFlight((s) => new Set(s).add(row.id));
+    setError(null);
+    setLists((prev) => ({
+      ...prev,
+      exported: prev.exported.map((r) =>
+        r.id === row.id ? { ...r, paidAt: nextPaid ? new Date().toISOString() : null, paidByName: null } : r
+      ),
+    }));
+    try {
+      const res = await fetch(`/api/finance/reports/${row.id}/paid`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paid: nextPaid }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!mountedRef.current) return;
+      if (!res.ok || data === null) {
+        setError(data?.error ?? "could not update paid status");
+        setLists((prev) => ({
+          ...prev,
+          exported: prev.exported.map((r) => (r.id === row.id ? previous : r)),
+        }));
+        return;
+      }
+      await refresh();
+    } catch {
+      if (!mountedRef.current) return;
+      setError("could not update paid status — check your connection");
+      setLists((prev) => ({
+        ...prev,
+        exported: prev.exported.map((r) => (r.id === row.id ? previous : r)),
+      }));
+    } finally {
+      if (mountedRef.current) {
+        setPaidInFlight((s) => {
+          const next = new Set(s);
+          next.delete(row.id);
+          return next;
+        });
+      }
+    }
+  }
+
+  function ReportsTable({
+    rows,
+    selected,
+    onToggle,
+    showPaid,
+  }: {
+    rows: ReportRow[];
+    selected: Set<string>;
+    onToggle: (id: string) => void;
+    showPaid?: boolean;
+  }) {
+    return (
+      <div className="overflow-x-auto rounded-xl bg-card shadow-sm">
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr className="border-b border-line text-left text-ink-3">
+              <th className="p-3"></th>
+              <th className="p-3">Report</th>
+              <th className="p-3">Entity</th>
+              <th className="p-3">Owner</th>
+              <th className="p-3 text-right">Total</th>
+              <th className="p-3 text-right">Receipts</th>
+              <th className="p-3">Decided</th>
+              {showPaid && <th className="p-3">Paid</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-line">
+                <td className="p-3">
+                  <input type="checkbox" checked={selected.has(r.id)} onChange={() => onToggle(r.id)} />
+                </td>
+                <td className="p-3">
+                  {/* Plan 18 Task 2: links to the report page, where the per-receipt entity
+                      control lives, so finance can fix a "mixed" report before exporting. */}
+                  <Link href={`/reports/${r.id}`} className="text-brand-link hover:underline">
+                    {r.name}
+                  </Link>
+                </td>
+                <td className="p-3">
+                  <EntityChip codes={r.entityCodes} />
+                </td>
+                <td className="p-3">{r.owner}</td>
+                <td className="p-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {formatMoney(r.total, "CAD")}
+                </td>
+                <td className="p-3 text-right" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {r.receiptCount}
+                </td>
+                <td className="p-3">{r.decidedAt ? r.decidedAt.slice(0, 10) : ""}</td>
+                {showPaid && (
+                  <td className="p-3">
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={r.paidAt !== null}
+                        disabled={paidInFlight.has(r.id)}
+                        onChange={() => togglePaid(r)}
+                      />
+                      {r.paidAt !== null && (
+                        <span className="text-ink-3">
+                          {r.paidAt.slice(0, 10)}
+                          {r.paidByName ? ` · ${r.paidByName}` : ""}
+                        </span>
+                      )}
+                    </label>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {error && (
+        <p className="mb-4 whitespace-pre-wrap rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>
+      )}
+
+      <section className="mb-8">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-lg font-medium">Exportable reports</h2>
+          <button
+            type="button"
+            disabled={busy || selectedExportable.size === 0}
+            onClick={() => handleExport([...selectedExportable], false)}
+            className="rounded bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground hover:opacity-90 disabled:opacity-50"
+          >
+            Download Sage CSV
+          </button>
+        </div>
+        {!loading && lists.exportable.length === 0 ? (
+          <p className="rounded-xl bg-card p-6 text-sm text-ink-3 shadow-sm">
+            No approved reports awaiting Sage export.
+          </p>
+        ) : (
+          <ReportsTable
+            rows={lists.exportable}
+            selected={selectedExportable}
+            onToggle={(id) => setSelectedExportable((s) => toggleId(s, id))}
+          />
+        )}
+      </section>
+
+      <section>
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-lg font-medium">Already exported</h2>
+          <button
+            type="button"
+            disabled={busy || selectedExported.size === 0}
+            onClick={() => handleExport([...selectedExported], true)}
+            className="rounded bg-card px-3 py-1.5 text-sm font-medium text-ink-2 shadow-sm hover:bg-inset disabled:opacity-50"
+          >
+            Re-download CSV
+          </button>
+        </div>
+        {!loading && lists.exported.length === 0 ? (
+          <p className="rounded-xl bg-card p-6 text-sm text-ink-3 shadow-sm">No reports exported to Sage yet.</p>
+        ) : (
+          <ReportsTable
+            rows={lists.exported}
+            selected={selectedExported}
+            onToggle={(id) => setSelectedExported((s) => toggleId(s, id))}
+            showPaid
+          />
+        )}
+      </section>
+    </div>
+  );
+}

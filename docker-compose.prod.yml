@@ -1,0 +1,88 @@
+services:
+  web:
+    image: expense:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SMTP_INBOUND_ENABLED: "0"
+    ports:
+      - "${WEB_BIND:-127.0.0.1:3000}:3000"
+    volumes:
+      - receipts:/data/receipts
+      - banking:/data/banking
+      - archives:/data/archives
+      - branding-overrides:/data/branding-overrides
+      - ${BRANDING_HOST_DIR:-./branding}:/branding:ro
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  worker:
+    image: expense:latest
+    restart: unless-stopped
+    command: ["npx", "tsx", "src/worker.ts"]
+    env_file: .env
+    # SMTP fallback (SMTP_INBOUND_ENABLED=1) also needs: ports: ["25:2525"]
+    volumes:
+      - receipts:/data/receipts
+      - banking:/data/banking
+      - archives:/data/archives
+      - ${BRANDING_HOST_DIR:-./branding}:/branding:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: expense
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: expense
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U expense -d expense"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    # REDIS_PASSWORD is optional but recommended (L12) — only pass --requirepass when set,
+    # so an unset/empty var doesn't accidentally set an EMPTY password (which redis-server
+    # would otherwise treat as "no auth" anyway, but an explicit empty flag is fragile to
+    # rely on). REDIS_URL in .env must then carry the same password (see .env.production.example).
+    command: ["sh", "-c", "exec redis-server --appendonly yes ${REDIS_PASSWORD:+--requirepass \"$$REDIS_PASSWORD\"}"]
+    volumes:
+      - redisdata:/data
+
+  backup:
+    build: ./deploy/backup
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT}
+      BACKUP_KEEP: ${BACKUP_KEEP:-30}
+    volumes:
+      - backups:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redisdata:
+  receipts:
+  banking:
+  archives:
+  branding-overrides:
+  backups:

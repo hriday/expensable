@@ -1,0 +1,10 @@
+{
+  "productName": "Expenses",
+  "legalName": "Your Company",
+  "colors": {
+    "primary": "#1e4d8c",
+    "primaryForeground": "#ffffff",
+    "accent": "#d97706",
+    "surface": "#f6f7f9"
+  }
+}

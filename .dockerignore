@@ -1,0 +1,20 @@
+node_modules
+.next
+.git
+.env*
+!.env.example
+data
+backups
+.playwright-mcp
+.superpowers
+docs
+tests
+*.log
+
+# L12: mirror .gitignore — never let these into the build context (age private keys,
+# release bundles, personal-address-named strays, oversized local screenshots/photos).
+backup-key*.txt
+expense-deploy-*.zip
+hriday@*
+final
+*.jpg

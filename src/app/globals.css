@@ -1,0 +1,129 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+  /* Single-hue chart token (Plan 5 Global Constraints "Chart rules" — binding): every
+     bar/line in the finance dashboard reads this one CSS variable, never a hex value or a
+     per-category color. Identity lives on axis labels, not color. */
+  --brand-link: var(--brand-primary);
+  --chart-1: var(--brand-link);
+  --chart-grid: rgba(0, 0, 0, 0.08);
+
+  /* Semantic theme tokens (Plan 7 Task 3 — dark mode foundation). Components should read
+     these (bg-card, text-ink-1/2/3, border-line) instead of hardcoded grays; Task 4 sweeps
+     the remaining hardcoded colors over to them. */
+  --surface-card: #ffffff;
+  --surface-inset: #f3f4f6;
+  --ink-1: #111827;
+  --ink-2: #4b5563;
+  --ink-3: #6b7280;
+  --line: #e5e7eb;
+
+  /* Status text tokens (Plan 7 Task 4): only for BARE status text that sits directly on
+     --background/--surface-card (e.g. inline "Saved!"/"Remove"/validation copy). Status
+     colors paired with their own matching light fill (bg-red-50 + text-red-700 error/success
+     banners, bg-*-100 status pills) are self-contained light islands that stay legible in
+     both themes unchanged and are deliberately left as Tailwind literals — see task-4-report. */
+  --status-danger: #b91c1c;
+  --status-success: #15803d;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-brand: var(--brand-primary);
+  --color-brand-link: var(--brand-link);
+  --color-brand-foreground: var(--brand-primary-foreground);
+  --color-brand-accent: var(--brand-accent);
+  --color-brand-surface: var(--brand-surface);
+  --color-card: var(--surface-card);
+  --color-inset: var(--surface-inset);
+  --color-ink-1: var(--ink-1);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-status-danger: var(--status-danger);
+  --color-status-success: var(--status-success);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Dark mode: SYSTEM preference (no data-theme attribute) follows the OS via the media
+   query, scoped off when the user has explicitly picked LIGHT; DARK is forced via the
+   data-theme attribute regardless of OS setting. Keep --chart-1 on --brand-link (not the raw
+   --brand-primary) in both themes (single-hue chart rule, above) — --brand-link is brightened
+   in dark mode below so brand-colored text/chart marks stay legible on dark surfaces; bg-brand
+   buttons are untouched and keep reading --brand-primary directly. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --background: #101126;
+    --foreground: #eef0ff;
+    --chart-grid: #2a2c4d;
+    --surface-card: #181a33;
+    --surface-inset: #1f2140;
+    --ink-1: #eef0ff;
+    --ink-2: #a9acce;
+    --ink-3: #8285a8;
+    --line: #2a2c4d;
+    --status-danger: #f87171;
+    --status-success: #4ade80;
+    --brand-link: color-mix(in srgb, var(--brand-primary), white 45%);
+  }
+}
+
+:root[data-theme="dark"] {
+  --background: #101126;
+  --foreground: #eef0ff;
+  --chart-grid: #2a2c4d;
+  --surface-card: #181a33;
+  --surface-inset: #1f2140;
+  --ink-1: #eef0ff;
+  --ink-2: #a9acce;
+  --ink-3: #8285a8;
+  --line: #2a2c4d;
+  --status-danger: #f87171;
+  --status-success: #4ade80;
+  --brand-link: color-mix(in srgb, var(--brand-primary), white 45%);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Executive print view (Plan 5 Global Constraints "Chart rules"): filters/nav hidden, chart
+   cards keep their width and never split across a page break. */
+@media print {
+  /* Pin every themed token to its light value regardless of the active theme, so
+     executive printouts (Plan 7 Task 4) are always light on paper. :root:not([data-theme="light"])
+     is included alongside the bare :root and :root[data-theme="dark"] selectors so this pin
+     also wins over the SYSTEM-dark media-query block above (same selector, later in the
+     cascade) rather than losing to it when printing from an OS in dark mode with no explicit
+     data-theme set. */
+  :root,
+  :root:not([data-theme="light"]),
+  :root[data-theme="dark"] {
+    --background: #ffffff;
+    --foreground: #171717;
+    --chart-grid: rgba(0, 0, 0, 0.08);
+    --surface-card: #ffffff;
+    --surface-inset: #f3f4f6;
+    --ink-1: #111827;
+    --ink-2: #4b5563;
+    --ink-3: #6b7280;
+    --line: #e5e7eb;
+    --status-danger: #b91c1c;
+    --status-success: #15803d;
+    --brand-link: var(--brand-primary);
+  }
+
+  nav,
+  .no-print {
+    display: none;
+  }
+  .chart-card {
+    break-inside: avoid;
+  }
+}

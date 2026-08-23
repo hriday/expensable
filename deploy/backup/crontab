@@ -1,0 +1,1 @@
+17 3 * * * su-exec nobody /backup.sh >> /proc/1/fd/1 2>&1

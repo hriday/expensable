@@ -1,0 +1,23 @@
+# Bare-metal (non-Docker) deploy — see docs/deploy/bare-metal.md.
+#
+# OPTIONAL. Only needed when /opt/expensable/.env sets WORKER_MODE=external —
+# in that mode the web process (expensable-web.service) no longer runs jobs
+# in-process, so this standalone worker (src/worker.ts, same as `npm run
+# worker:dev` in development) must be running instead. With the default
+# WORKER_MODE=embedded, do NOT enable this unit — expensable-web.service
+# already does the job.
+[Unit]
+Description=Expensable worker (WORKER_MODE=external)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=expensable
+WorkingDirectory=/opt/expensable
+EnvironmentFile=/opt/expensable/.env
+ExecStart=/usr/bin/npx tsx src/worker.ts
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

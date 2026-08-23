@@ -1,0 +1,22 @@
+# Bare-metal (non-Docker) deploy — see docs/deploy/bare-metal.md.
+#
+# Runs `npm start` (next start). With the default WORKER_MODE=embedded and no
+# REDIS_URL set, QUEUE_DRIVER=auto resolves to the Postgres driver and this one
+# process also runs the job queue (receipt scan, email send, FX fetch, etc.) and
+# the poll-inbox scheduler in-process — no separate worker unit needed. If you
+# set WORKER_MODE=external instead, also install expensable-worker.service.
+[Unit]
+Description=Expensable web (embedded worker)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=expensable
+WorkingDirectory=/opt/expensable
+EnvironmentFile=/opt/expensable/.env
+ExecStart=/usr/bin/npm start
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

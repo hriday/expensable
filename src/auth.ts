@@ -25,11 +25,19 @@ function deriveOAuthIdentity(account: Account, profile: Profile) {
   };
   if (account.provider === "microsoft-entra-id") {
     const email = String(p.email ?? p.preferred_username ?? "");
-    return { email, emailVerified: true, subject: String(p.oid ?? p.sub), name: String(p.name ?? email) };
+    return { email, emailVerified: true, subject: subjectOrEmpty(p.oid ?? p.sub), name: String(p.name ?? email) };
   }
   // Google + generic OIDC
   const email = String(p.email ?? "");
-  return { email, emailVerified: p.email_verified === true, subject: String(p.sub), name: String(p.name ?? email) };
+  return { email, emailVerified: p.email_verified === true, subject: subjectOrEmpty(p.sub), name: String(p.name ?? email) };
+}
+
+// A missing/blank stable subject must NOT collapse to the literal string
+// "undefined" (which would silently coalesce distinct subject-less accounts
+// onto one AuthIdentity). Return "" so callers can treat it as no-subject and
+// refuse the sign-in.
+function subjectOrEmpty(subject: unknown): string {
+  return typeof subject === "string" && subject.trim() !== "" ? subject : "";
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -40,7 +48,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // providers (dev-bypass now; password in a later task) are gated in their
       // own `authorize`, so they pass through here.
       if (isOAuthAccount(account) && account && profile) {
-        const { email, emailVerified } = deriveOAuthIdentity(account, profile);
+        const { email, emailVerified, subject } = deriveOAuthIdentity(account, profile);
+        if (!subject) return false; // no stable provider subject → refuse (deny-by-default)
         return isOAuthSignInAllowed({ email, emailVerified });
       }
       return true;
@@ -61,6 +70,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       if (trigger === "signIn" && isOAuthAccount(account) && account && profile) {
         const { email, emailVerified, subject, name } = deriveOAuthIdentity(account, profile);
+        if (!subject) return token; // no stable subject → don't provision (signIn already refused)
         const user = await resolveOrProvisionUser({
           email,
           emailVerified,

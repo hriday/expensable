@@ -1,5 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
+import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
 
 // Edge-safe config: no Prisma-touching imports here. Used directly by
@@ -22,33 +23,90 @@ export function isDevBypassEnabled(): boolean {
 }
 export const devBypassEnabled = isDevBypassEnabled();
 
-const providers: NextAuthConfig["providers"] = [
-  MicrosoftEntraID({
-    clientId: process.env.AUTH_MICROSOFT_ENTRA_ID_ID,
-    clientSecret: process.env.AUTH_MICROSOFT_ENTRA_ID_SECRET,
-    issuer: process.env.AUTH_MICROSOFT_ENTRA_ID_ISSUER, // pins the tenant
-  }),
-];
+// Builds the provider list from env at call time (not module-eval time), so
+// it's testable by mutating process.env and re-invoking rather than needing
+// to reload the module. All OAuth/OIDC providers built here (Entra, Google,
+// generic OIDC) flow through the SAME signIn/jwt gate + provisioning path in
+// src/auth.ts (isOAuthSignInAllowed / resolveOrProvisionUser, keyed off
+// account.provider + profile) — no per-provider gate code is needed here.
+export function buildProviders(): NextAuthConfig["providers"] {
+  const providers: NextAuthConfig["providers"] = [];
 
-if (isDevBypassEnabled()) {
-  providers.push(
-    Credentials({
-      id: "dev-bypass",
-      name: "Development sign-in",
-      credentials: {
-        email: { label: "Email", type: "email" },
-      },
-      // No db access here — this file must stay edge-safe. The email is
-      // returned as-is; src/auth.ts resolves it to a real user (or not) in
-      // the jwt callback, which is allowed to touch Prisma.
-      async authorize(credentials) {
-        const email = credentials?.email;
-        if (typeof email !== "string" || !email) return null;
-        return { email };
-      },
-    })
-  );
+  if (process.env.AUTH_MICROSOFT_ENTRA_ID_ID) {
+    providers.push(
+      MicrosoftEntraID({
+        clientId: process.env.AUTH_MICROSOFT_ENTRA_ID_ID,
+        clientSecret: process.env.AUTH_MICROSOFT_ENTRA_ID_SECRET,
+        issuer: process.env.AUTH_MICROSOFT_ENTRA_ID_ISSUER, // pins the tenant
+      })
+    );
+  }
+
+  if (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET) {
+    providers.push(
+      Google({
+        clientId: process.env.AUTH_GOOGLE_ID,
+        clientSecret: process.env.AUTH_GOOGLE_SECRET,
+      })
+    );
+  }
+
+  if (process.env.AUTH_OIDC_ISSUER) {
+    providers.push({
+      id: "oidc",
+      name: process.env.AUTH_OIDC_NAME ?? "SSO",
+      type: "oidc",
+      issuer: process.env.AUTH_OIDC_ISSUER,
+      clientId: process.env.AUTH_OIDC_ID,
+      clientSecret: process.env.AUTH_OIDC_SECRET,
+    });
+  }
+
+  if (process.env.AUTH_PASSWORD_ENABLED !== "0") {
+    providers.push(
+      Credentials({
+        id: "password",
+        name: "Email and password",
+        credentials: {
+          email: { label: "Email", type: "email" },
+          password: { label: "Password", type: "password" },
+        },
+        // Stub for this task — the id must be present so the provider list
+        // is env-driven end to end. A later task (Phase 3 — email +
+        // password) fills in real credential verification. Keep edge-safe:
+        // no Prisma/db access here even once implemented for real, per the
+        // module-level constraint documented above.
+        async authorize() {
+          return null;
+        },
+      })
+    );
+  }
+
+  if (isDevBypassEnabled()) {
+    providers.push(
+      Credentials({
+        id: "dev-bypass",
+        name: "Development sign-in",
+        credentials: {
+          email: { label: "Email", type: "email" },
+        },
+        // No db access here — this file must stay edge-safe. The email is
+        // returned as-is; src/auth.ts resolves it to a real user (or not) in
+        // the jwt callback, which is allowed to touch Prisma.
+        async authorize(credentials) {
+          const email = credentials?.email;
+          if (typeof email !== "string" || !email) return null;
+          return { email };
+        },
+      })
+    );
+  }
+
+  return providers;
 }
+
+const providers = buildProviders();
 
 export const authConfig = {
   providers,

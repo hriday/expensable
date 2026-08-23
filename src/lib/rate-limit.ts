@@ -1,5 +1,6 @@
 import Redis, { RedisOptions } from "ioredis";
 import { connectionOptions } from "@/lib/queue";
+import { resolvedQueueDriver } from "@/lib/queue/index";
 
 // Plan 23 batch 4 (H9/M1/M2): a single Redis-backed fixed-window counter shared by every
 // rate-limited path in the app (paid-scan uploads, phone/email verification sends). Reuses
@@ -37,6 +38,47 @@ function getClient(): Redis {
 
 export type RateLimitResult = { allowed: boolean; remaining: number; retryAfterSeconds: number };
 
+// Plan (deploy flexibility) Task 8: an in-process fixed-window limiter used when the app runs
+// on the Postgres queue driver (no Redis configured). Without this, a no-Redis install would
+// have NO login lockout / reset throttle, since checkRateLimit/isRateLimited would silently
+// depend on a Redis connection that doesn't exist. Same shape/semantics as the Redis path
+// below, just backed by a module-level Map instead of a shared cache — acceptable because a
+// single Node process is the only thing enforcing these limits when Redis isn't in play.
+type Bucket = { count: number; resetAt: number };
+const mem = new Map<string, Bucket>();
+
+/** Clears the in-memory rate-limit store. Test-only. */
+export function resetRateLimitMemoryForTest(): void {
+  mem.clear();
+}
+
+function memCheck(key: string, limit: number, windowSeconds: number): RateLimitResult {
+  const now = Date.now();
+  // Opportunistic sweep so a long-running no-Redis process doesn't accumulate unbounded
+  // expired buckets (e.g. one per distinct IP/email that rate-limited paths key on).
+  if (mem.size > 5000) {
+    for (const [k, v] of mem) {
+      if (v.resetAt <= now) mem.delete(k);
+    }
+  }
+  let b = mem.get(key);
+  if (!b || b.resetAt <= now) {
+    b = { count: 0, resetAt: now + windowSeconds * 1000 };
+    mem.set(key, b);
+  }
+  b.count += 1;
+  if (b.count > limit) {
+    return { allowed: false, remaining: 0, retryAfterSeconds: Math.ceil((b.resetAt - now) / 1000) };
+  }
+  return { allowed: true, remaining: Math.max(0, limit - b.count), retryAfterSeconds: 0 };
+}
+
+function memIsLimited(key: string, limit: number): boolean {
+  const b = mem.get(key);
+  if (!b || b.resetAt <= Date.now()) return false;
+  return b.count >= limit;
+}
+
 /**
  * Redis-backed fixed-window rate limiter: `INCR` the window's counter (namespaced
  * `rl:<key>`), setting `EXPIRE windowSeconds` only on the increment that creates the key
@@ -47,6 +89,7 @@ export type RateLimitResult = { allowed: boolean; remaining: number; retryAfterS
  * console.warn so an outage is visible without taking the app down.
  */
 export async function checkRateLimit(key: string, limit: number, windowSeconds: number): Promise<RateLimitResult> {
+  if (resolvedQueueDriver() === "postgres") return memCheck(key, limit, windowSeconds);
   const redisKey = `rl:${key}`;
   try {
     const redis = getClient();
@@ -76,6 +119,7 @@ export async function checkRateLimit(key: string, limit: number, windowSeconds: 
  * checkRateLimit's own fail-open ruling — a Redis outage must never lock everyone out.
  */
 export async function isRateLimited(key: string, limit: number): Promise<boolean> {
+  if (resolvedQueueDriver() === "postgres") return memIsLimited(key, limit);
   const redisKey = `rl:${key}`;
   try {
     const redis = getClient();

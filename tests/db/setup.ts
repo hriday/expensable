@@ -1,5 +1,6 @@
 import { execSync } from "node:child_process";
 import { Queue } from "bullmq";
+import IORedis from "ioredis";
 import { PrismaClient } from "@prisma/client";
 import { DIMENSION_ENTITIES, DIMENSION_DEPARTMENTS } from "../../prisma/dimensions-seed-data";
 
@@ -80,6 +81,31 @@ async function seedDimensions(url: string): Promise<void> {
   }
 }
 
+// Rate-limit counters (src/lib/rate-limit.ts) live in Redis under the `rl:` prefix with a
+// TTL equal to their window (e.g. login lockout 15 min, set/forgot-password throttles). They
+// are set via raw INCR/EXPIRE, NOT through a BullMQ queue, so obliterateQueues() above does
+// not touch them. Without clearing them, running the db suite twice inside a rate-limit
+// window lets a prior run's counters push the second run past a limit → routes correctly
+// return 429 and assertions expecting 200/400 flake. Delete every `rl:*` key once, globally,
+// before any test file runs. Best-effort/resilient to Redis being down (same contract as
+// obliterateQueues) so a missing Redis doesn't fail tests that never touch rate limits.
+async function flushRateLimitKeys(): Promise<void> {
+  const redis = new IORedis({ ...connectionOptions(), maxRetriesPerRequest: null, lazyConnect: true });
+  try {
+    await redis.connect();
+    let cursor = "0";
+    do {
+      const [next, keys] = await redis.scan(cursor, "MATCH", "rl:*", "COUNT", 500);
+      cursor = next;
+      if (keys.length) await redis.del(...keys);
+    } while (cursor !== "0");
+  } catch (err) {
+    console.warn(`[tests/db/setup] failed to flush rate-limit keys (is Redis running?):`, err instanceof Error ? err.message : err);
+  } finally {
+    await redis.quit().catch(() => {});
+  }
+}
+
 export default async function setup() {
   // M9 (CSRF / origin check, Plan 23 batch 7): assertSameOrigin (src/lib/api-route.ts) derives
   // the app's own origin from APP_URL (falling back to AUTH_URL) and rejects any mutating
@@ -97,4 +123,5 @@ export default async function setup() {
 
   await seedDimensions(url);
   await obliterateQueues();
+  await flushRateLimitKeys();
 }

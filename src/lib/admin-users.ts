@@ -1,6 +1,10 @@
 import { Role, User } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { RoleString } from "@/lib/authz";
+import { issueSetPasswordToken } from "@/lib/auth/password-token";
+import { sendEmail } from "@/lib/email/smtp2go";
+
+const INVITE_TOKEN_TTL_MINUTES = 60 * 24;
 
 async function hasCycle(proposedManagerId: string, targetId: string): Promise<boolean> {
   let current = proposedManagerId;
@@ -71,13 +75,34 @@ export async function createPreprovisionedUser(
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalized)) throw new Error("invalid email");
   const existing = await db.user.findUnique({ where: { email: normalized } });
   if (existing) throw new Error("a user with that email already exists");
-  return db.$transaction(async (tx) => {
-    const user = await tx.user.create({
+  const user = await db.$transaction(async (tx) => {
+    const created = await tx.user.create({
       data: { email: normalized, displayName: displayName?.trim() || normalized },
     });
     await tx.auditLog.create({
-      data: { actorId, action: "user.preprovision", targetType: "User", targetId: user.id, detail: { email: normalized } },
+      data: { actorId, action: "user.preprovision", targetType: "User", targetId: created.id, detail: { email: normalized } },
     });
-    return user;
+    return created;
   });
+
+  // Invite email (Task 8, Spec B): issued/sent AFTER the transaction commits, so a send
+  // failure never rolls back the user row — the admin can always resend/share a link later.
+  // sendEmail already no-ops safely when SMTP2GO_API_KEY is unset, so calling it
+  // unconditionally is safe; still wrapped so an unexpected send failure can never surface as
+  // a 500 from what is otherwise a successfully-completed pre-provision.
+  try {
+    const token = await issueSetPasswordToken(user.id, INVITE_TOKEN_TTL_MINUTES);
+    const base = process.env.APP_URL ?? process.env.AUTH_URL ?? "";
+    const link = `${base}/set-password?token=${token}`;
+    await sendEmail({
+      to: [user.email],
+      subject: "You've been invited to Expensable",
+      html: `<p>You've been invited to Expensable. Set your password to get started:</p><p><a href="${link}">${link}</a></p><p>This link expires in 24 hours.</p>`,
+      text: `You've been invited to Expensable. Set your password to get started:\n\n${link}\n\nThis link expires in 24 hours.`,
+    });
+  } catch (e) {
+    console.warn("[admin-users] invite email failed:", e instanceof Error ? e.message : e);
+  }
+
+  return user;
 }

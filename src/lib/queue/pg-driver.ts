@@ -12,6 +12,7 @@ export class PgDriver implements QueueDriver {
   private instanceId = randomUUID();
   private regs = new Map<string, Registration>();
   private timers = new Map<string, NodeJS.Timeout>();
+  private schedulers = new Map<string, NodeJS.Timeout>();
   private stopped = false;
 
   async enqueue(queue: string, data: JobData, opts: JobOpts): Promise<void> {
@@ -87,12 +88,34 @@ export class PgDriver implements QueueDriver {
     }
   }
 
-  async upsertScheduler(): Promise<void> { /* Task 5 */ }
-  async removeScheduler(): Promise<void> { /* Task 5 */ }
+  /** Inserts one job on `queue` unless a PENDING or ACTIVE job for it already exists. Returns whether it enqueued. */
+  async enqueueIfAbsent(queue: string): Promise<boolean> {
+    const existing = await db.job.count({ where: { queue, state: { in: ["PENDING", "ACTIVE"] } } });
+    if (existing > 0) return false;
+    await db.job.create({ data: { queue, data: {}, maxAttempts: 1, backoffMs: 0 } });
+    return true;
+  }
+
+  async upsertScheduler(id: string, queue: string, everySec: number): Promise<void> {
+    const prev = this.schedulers.get(id);
+    if (prev) clearInterval(prev);
+    await this.enqueueIfAbsent(queue); // fire one promptly on boot
+    const t = setInterval(() => {
+      void this.enqueueIfAbsent(queue).catch((e) => console.error(`[queue:pg] scheduler ${id}:`, e));
+    }, everySec * 1000);
+    this.schedulers.set(id, t);
+  }
+
+  async removeScheduler(id: string): Promise<void> {
+    const t = this.schedulers.get(id);
+    if (t) { clearInterval(t); this.schedulers.delete(id); }
+  }
 
   async close(): Promise<void> {
     this.stopped = true;
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
+    for (const t of this.schedulers.values()) clearInterval(t);
+    this.schedulers.clear();
   }
 }

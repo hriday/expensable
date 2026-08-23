@@ -96,6 +96,25 @@ describe("POST /api/auth/set-password", () => {
     expect(fresh.passwordHash).toBeNull();
   });
 
+  it("a password-policy violation must NOT burn the single-use token: it's still unused and works afterward", async () => {
+    const user = await mkUser("short2");
+    const token = await issueSetPasswordToken(user.id, 60);
+
+    const bad = await setPasswordRoute(jsonReq("/api/auth/set-password", { token, password: "short1234" }));
+    expect(bad.status).toBe(400);
+
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const row = await db.passwordSetToken.findUniqueOrThrow({ where: { tokenHash } });
+    expect(row.usedAt).toBeNull();
+
+    // The same token must still be usable with a valid password.
+    const good = await setPasswordRoute(jsonReq("/api/auth/set-password", { token, password: "correct-horse-battery" }));
+    expect(good.status).toBe(200);
+
+    const fresh = await db.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(fresh.passwordHash).not.toBeNull();
+  });
+
   describe("first-admin bootstrap (no token)", () => {
     it("allowed: ADMIN_EMAILS email, no passwordHash, no outstanding token", async () => {
       const email = `bootstrap-${Date.now()}-${Math.random()}@spf.test`;

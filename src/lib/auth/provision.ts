@@ -3,6 +3,10 @@ import { db } from "@/lib/db";
 import { isBootstrapAdmin } from "@/lib/auth/access-gate";
 
 export async function resolveOrProvisionUser(input: { email: string; emailVerified: boolean; provider: string; subject: string; name: string }): Promise<User> {
+  // Defense-in-depth: all safety otherwise rests on the signIn gate (isOAuthSignInAllowed)
+  // running BEFORE this function. Guard here too so a future caller that forgets the gate
+  // can never create/link an account for an unverified email.
+  if (input.emailVerified !== true) throw new Error("resolveOrProvisionUser requires a verified email");
   const email = input.email.trim().toLowerCase();
   // 1) known identity
   const ident = await db.authIdentity.findUnique({ where: { provider_subject: { provider: input.provider, subject: input.subject } }, include: { user: true } });

@@ -114,6 +114,23 @@ describe("resolveOrProvisionUser", () => {
     expect(await db.authIdentity.count({ where: { userId: first.id } })).toBe(1);
   });
 
+  // Defense-in-depth: resolveOrProvisionUser must never create/link an account for an
+  // unverified email even if a future caller forgets to run the signIn gate first.
+  it("throws when emailVerified is not true, without creating a user or identity", async () => {
+    await expect(
+      resolveOrProvisionUser({
+        email: "unverified@provlink.test",
+        emailVerified: false,
+        provider: ENTRA,
+        subject: "entra-sub-unverified",
+        name: "Unverified Person",
+      }),
+    ).rejects.toThrow();
+
+    const user = await db.user.findUnique({ where: { email: "unverified@provlink.test" } });
+    expect(user).toBeNull();
+  });
+
   // Genuinely exercises provision.ts's branch-3 P2002 recovery. Neither the
   // user nor either identity exists up front, so BOTH concurrent calls fall
   // through branch-1 (no identity) and branch-2 (no user) and race to

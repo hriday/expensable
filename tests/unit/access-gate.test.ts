@@ -90,4 +90,14 @@ describe("isOAuthSignInAllowed", () => {
   it("denies a malformed multi-@ email", async () => {
     await expect(isOAuthSignInAllowed({ email: "a@b@acme.com", emailVerified: true })).resolves.toBe(false);
   });
+
+  // Spec §7 takeover-prevention: an unverified second-provider email matching a known user
+  // must NOT link. The emailVerified check must short-circuit BEFORE the existing-user lookup
+  // — asserted here by never letting db.user.findUnique resolve to a matching row AND
+  // confirming it's not even called, proving the email never reaches the existing-user path.
+  it("denies an unverified email even when it matches an existing user (no linking on takeover attempt)", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({ id: "existing-user-1" } as never);
+    await expect(isOAuthSignInAllowed({ email: "x@other.com", emailVerified: false })).resolves.toBe(false);
+    expect(db.user.findUnique).not.toHaveBeenCalled();
+  });
 });

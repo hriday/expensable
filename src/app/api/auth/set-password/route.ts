@@ -53,6 +53,15 @@ export async function POST(req: NextRequest) {
     if (!emailRl.allowed) return rateLimited(emailRl.retryAfterSeconds);
   }
 
+  // Check the password policy BEFORE touching any durable state (token usedAt,
+  // passwordHash, AuthIdentity). Otherwise a policy-violating submission would burn the
+  // single-use token/bootstrap window and force the user to request a new invite/reset link.
+  try {
+    assertPasswordPolicy(data.password);
+  } catch (e) {
+    return mutationError(e);
+  }
+
   let userId: string;
   if (data.token) {
     const consumed = await consumeSetPasswordToken(data.token);
@@ -75,12 +84,6 @@ export async function POST(req: NextRequest) {
     });
     if (outstanding) return NextResponse.json({ error: "not eligible for bootstrap" }, { status: 400 });
     userId = user.id;
-  }
-
-  try {
-    assertPasswordPolicy(data.password);
-  } catch (e) {
-    return mutationError(e);
   }
 
   const passwordHash = await hashPassword(data.password);

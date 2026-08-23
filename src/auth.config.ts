@@ -29,7 +29,24 @@ export const devBypassEnabled = isDevBypassEnabled();
 // generic OIDC) flow through the SAME signIn/jwt gate + provisioning path in
 // src/auth.ts (isOAuthSignInAllowed / resolveOrProvisionUser, keyed off
 // account.provider + profile) — no per-provider gate code is needed here.
-export function buildProviders(): NextAuthConfig["providers"] {
+// Optional override for the "password" Credentials provider's real authorize logic.
+// Deliberately passed in by the CALLER rather than imported here: src/lib/auth/password-login.ts
+// (and, transitively, @/lib/db + ioredis/BullMQ via @/lib/rate-limit) turned out to bundle
+// into the Edge middleware chunk even behind a `await import(...)` inside authorize() — the
+// Next.js Edge Runtime target has no runtime chunk-loading mechanism, so webpack still
+// statically traces and inlines every dynamic import reachable from this file's module
+// graph when building the Edge bundle for src/middleware.ts (confirmed by `npm run build`
+// failing with `node:diagnostics_channel is not handled by plugins` once a dynamic import
+// was tried here). Keeping this parameter as the ONLY channel into the real authorize — never
+// an import, dynamic or otherwise, anywhere in this file — is what actually keeps this
+// edge-safe. src/auth.ts (Node-only; never imported by src/middleware.ts) calls
+// buildProviders(authorizePassword) to get the real behavior; src/middleware.ts calls
+// buildProviders() with no argument, so its "password" provider's authorize always returns
+// null (harmless — middleware never receives a sign-in POST; only the route handler wired
+// through src/auth.ts's handlers does).
+export function buildProviders(
+  passwordAuthorize?: (email: string, password: string) => Promise<{ id: string; email: string } | null>
+): NextAuthConfig["providers"] {
   const providers: NextAuthConfig["providers"] = [];
 
   if (process.env.AUTH_MICROSOFT_ENTRA_ID_ID) {
@@ -71,13 +88,20 @@ export function buildProviders(): NextAuthConfig["providers"] {
           email: { label: "Email", type: "email" },
           password: { label: "Password", type: "password" },
         },
-        // Stub for this task — the id must be present so the provider list
-        // is env-driven end to end. A later task (Phase 3 — email +
-        // password) fills in real credential verification. Keep edge-safe:
-        // no Prisma/db access here even once implemented for real, per the
-        // module-level constraint documented above.
-        async authorize() {
-          return null;
+        // Task 7 (pluggable auth, Spec B): real credential verification is supplied by the
+        // caller as `passwordAuthorize` (see buildProviders' doc comment above) — this file
+        // never imports src/lib/auth/password-login.ts or @/lib/db, so it stays edge-safe
+        // regardless of who calls buildProviders(). src/middleware.ts calls buildProviders()
+        // with no argument (this provider's authorize always returns null there — harmless,
+        // middleware never receives a sign-in POST); src/auth.ts calls
+        // buildProviders(authorizePassword) to wire the real behavior for the actual
+        // /api/auth/callback/password handler.
+        async authorize(credentials) {
+          const email = credentials?.email;
+          const password = credentials?.password;
+          if (typeof email !== "string" || !email || typeof password !== "string" || !password) return null;
+          if (!passwordAuthorize) return null;
+          return passwordAuthorize(email, password);
         },
       })
     );

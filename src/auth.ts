@@ -1,10 +1,20 @@
 import NextAuth from "next-auth";
 import type { Account, Profile } from "next-auth";
-import { authConfig, isDevBypassEnabled } from "@/auth.config";
+import { authConfig, buildProviders, isDevBypassEnabled } from "@/auth.config";
 import { isOAuthSignInAllowed } from "@/lib/auth/access-gate";
+import { authorizePassword } from "@/lib/auth/password-login";
 import { resolveOrProvisionUser } from "@/lib/auth/provision";
 import { db } from "@/lib/db";
 import { resolveSessionUser } from "@/lib/session-user";
+
+// This file is Node-only (never imported by src/middleware.ts, which uses @/auth.config's
+// edge-safe authConfig directly), so it's safe to import @/lib/auth/password-login (and
+// transitively @/lib/db) here at the top level. Rebuilding the provider list with the real
+// passwordAuthorize wired in is what gives the "password" Credentials provider actual
+// behavior for the /api/auth/callback/password route handled by this file's `handlers` —
+// see buildProviders' doc comment in src/auth.config.ts for why this indirection (rather
+// than a dynamic import inside authorize()) is what's actually edge-safe here.
+const providers = buildProviders(authorizePassword);
 
 function isOAuthAccount(account: Account | null | undefined): boolean {
   return account?.type === "oidc" || account?.type === "oauth";
@@ -42,6 +52,7 @@ function subjectOrEmpty(subject: unknown): string {
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
+  providers,
   callbacks: {
     async signIn({ account, profile }) {
       // Deny-by-default access gate for OAuth providers (spec §2). Credentials
@@ -54,7 +65,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       return true;
     },
-    async jwt({ token, profile, account, trigger }) {
+    async jwt({ token, profile, account, trigger, user }) {
       if (trigger === "signIn" && account?.provider === "dev-bypass" && isDevBypassEnabled()) {
         // Dev-only: resolve to an existing user by email. Never creates
         // users here — an unknown email just falls through with the token
@@ -65,6 +76,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (user) {
           token.userId = user.id;
           token.role = user.role;
+        }
+        return token;
+      }
+      if (trigger === "signIn" && account?.provider === "password" && user?.id) {
+        // authorizePassword (src/lib/auth/password-login.ts) already verified the password
+        // and upserted the "password" AuthIdentity — the only thing left is resolving the
+        // role for the session token. `user` here is the object authorize() returned
+        // (our `{ id, email }`).
+        const dbUser = await db.user.findUnique({ where: { id: user.id } });
+        if (dbUser) {
+          token.userId = dbUser.id;
+          token.role = dbUser.role;
         }
         return token;
       }

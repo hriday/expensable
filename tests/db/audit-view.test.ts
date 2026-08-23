@@ -32,7 +32,6 @@ function req(path: string) {
 async function mkUser(tag: string, opts: { role?: Role } = {}) {
   return db.user.create({
     data: {
-      entraOid: `audit-${tag}-${Date.now()}-${Math.random()}`,
       email: `audit-${tag}-${Date.now()}-${Math.random()}@audit.test`,
       displayName: tag,
       role: opts.role ?? Role.EMPLOYEE,

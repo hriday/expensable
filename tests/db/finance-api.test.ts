@@ -31,7 +31,7 @@ function req(path: string) {
 
 async function mkUser(tag: string) {
   return db.user.create({
-    data: { entraOid: `finapi-${tag}-${Date.now()}-${Math.random()}`, email: `finapi-${tag}-${Date.now()}-${Math.random()}@fin.test`, displayName: tag },
+    data: { email: `finapi-${tag}-${Date.now()}-${Math.random()}@fin.test`, displayName: tag },
   });
 }
 

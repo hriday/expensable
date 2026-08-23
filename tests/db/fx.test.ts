@@ -28,7 +28,7 @@ describe("fx", () => {
   it("applies CAD amounts to receipt and tax rows", async () => {
     process.env.FX_PROVIDER = "oanda"; process.env.OANDA_API_KEY = "t";
     stubRate("1.350000");
-    const user = await db.user.create({ data: { entraOid: `fx-${Date.now()}`, email: `fx-${Date.now()}@t.test`, displayName: "FX" } });
+    const user = await db.user.create({ data: { email: `fx-${Date.now()}@t.test`, displayName: "FX" } });
     const r = await db.receipt.create({
       data: {
         ownerId: user.id, imagePath: "x.jpg", source: ReceiptSource.WEB, entityId: await defaultEntityId(),
@@ -50,7 +50,7 @@ describe("fx", () => {
   it("applies CAD homeAmount to an inferred tax row exactly like an extracted one", async () => {
     process.env.FX_PROVIDER = "oanda"; process.env.OANDA_API_KEY = "t";
     stubRate("1.350000");
-    const user = await db.user.create({ data: { entraOid: `fx-inferred-${Date.now()}`, email: `fx-inferred-${Date.now()}@t.test`, displayName: "FX" } });
+    const user = await db.user.create({ data: { email: `fx-inferred-${Date.now()}@t.test`, displayName: "FX" } });
     const r = await db.receipt.create({
       data: {
         ownerId: user.id, imagePath: "x.jpg", source: ReceiptSource.WEB, entityId: await defaultEntityId(),

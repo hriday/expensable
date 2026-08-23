@@ -8,7 +8,7 @@ type Row = {
   role: string;
   managerId: string | null;
   departmentId: string | null;
-  entraOid: string | null;
+  hasSignedIn: boolean;
   phoneVerifiedAt: string | null;
   disabled: boolean;
   alternateEmails: { id: string; email: string; verifiedAt: string | null }[];
@@ -58,7 +58,7 @@ export function UserAdminTable({ initialUsers, departments }: { initialUsers: Ro
     if (!res.ok || data === null) {
       return setError(data?.error ?? "Request failed — your session may have expired; reload the page.");
     }
-    setUsers((us) => [...us, { ...data.user, alternateEmails: [] }].sort((a, b) => a.displayName.localeCompare(b.displayName)));
+    setUsers((us) => [...us, { ...data.user, hasSignedIn: false, alternateEmails: [] }].sort((a, b) => a.displayName.localeCompare(b.displayName)));
     setNewEmail("");
     setNewName("");
   }
@@ -123,7 +123,7 @@ export function UserAdminTable({ initialUsers, departments }: { initialUsers: Ro
                     ))}
                   </select>
                 </td>
-                <td className="p-3">{!u.entraOid ? "invited — not signed in yet" : u.phoneVerifiedAt ? "phone verified" : "—"}</td>
+                <td className="p-3">{!u.hasSignedIn ? "invited — not signed in yet" : u.phoneVerifiedAt ? "phone verified" : "—"}</td>
                 <td className="p-3">
                   {u.alternateEmails.length === 0 ? (
                     "—"

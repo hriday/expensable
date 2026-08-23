@@ -12,7 +12,7 @@ function uniqueCode(prefix: string): string {
 
 async function mkUser(tag: string) {
   return db.user.create({
-    data: { entraOid: `cfgio-${tag}-${Math.random()}`, email: `${tag}-${Date.now()}-${Math.random()}@cfgio.test`, displayName: tag, role: Role.ADMIN },
+    data: { email: `${tag}-${Date.now()}-${Math.random()}@cfgio.test`, displayName: tag, role: Role.ADMIN },
   });
 }
 

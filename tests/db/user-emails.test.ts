@@ -30,7 +30,6 @@ beforeEach(() => mockedSend.mockClear());
 async function mkUser(tag: string) {
   return db.user.create({
     data: {
-      entraOid: `ue-${tag}-${Date.now()}-${Math.random()}`,
       email: `${tag}-${Date.now()}-${Math.random()}@ue.test`,
       displayName: tag,
     },

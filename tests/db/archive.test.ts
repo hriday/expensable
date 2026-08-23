@@ -54,7 +54,6 @@ function nextYear(): number {
 async function mkUser(tag: string, role: Role = Role.EMPLOYEE, overrides: Record<string, unknown> = {}) {
   return db.user.create({
     data: {
-      entraOid: `arc-${tag}-${Date.now()}-${Math.random()}`,
       email: `arc-${tag}-${Date.now()}-${Math.random()}@arc.test`,
       displayName: tag,
       role,

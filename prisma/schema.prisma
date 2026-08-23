@@ -65,15 +65,15 @@ enum ArchiveStatus {
 
 model User {
   id                   String          @id @default(cuid())
-  entraOid             String?         @unique // null until first login (admin-pre-provisioned users)
   email                String          @unique
   displayName          String
   role                 Role            @default(EMPLOYEE)
   // Pluggable auth (Spec B Task 1): password-based login hash (bcrypt/argon2, set by
   // src/lib/auth-password.ts once written in a later task). Null for accounts that have
-  // never set a password (Entra-only, or a password-capable account that hasn't set one
+  // never set a password (OAuth-only, or a password-capable account that hasn't set one
   // yet). AuthIdentity below is the general per-provider link table (Entra/Google/OIDC/
-  // password); entraOid stays as the legacy Entra-specific column for now — see Task 3.
+  // password) — it fully replaces the legacy Entra-specific identity column dropped in
+  // Task 3.
   passwordHash         String?
   identities           AuthIdentity[]
   // M4 (session revocation): an offboarded/disabled account's session must stop working
@@ -106,9 +106,9 @@ model User {
 }
 
 // Pluggable auth (Spec B Task 1): general per-provider identity link, one row per
-// (provider, external subject) a user has authenticated with. Coexists with the legacy
-// User.entraOid column for this task; entraOid's removal (once src/lib/users.ts's
-// syncUserFromEntra no longer queries it) is deferred to Task 3.
+// (provider, external subject) a user has authenticated with. This fully replaces the
+// legacy Entra-specific identity column dropped in Task 3 — a user's first sign-in creates
+// the matching AuthIdentity row (see src/lib/auth/provision.ts).
 model AuthIdentity {
   id        String   @id @default(cuid())
   userId    String

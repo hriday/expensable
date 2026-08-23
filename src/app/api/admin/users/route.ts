@@ -5,7 +5,7 @@ import { createPreprovisionedUser } from "@/lib/admin-users";
 import { requireRoleOr403, parseJsonBody, mutationError, assertSameOrigin } from "@/lib/api-route";
 
 const USER_SELECT = {
-  id: true, displayName: true, email: true, role: true, managerId: true, entraOid: true, phoneVerifiedAt: true,
+  id: true, displayName: true, email: true, role: true, managerId: true, phoneVerifiedAt: true,
 } as const;
 
 export async function GET() {

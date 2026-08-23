@@ -7,7 +7,7 @@ afterAll(() => db.$disconnect());
 
 async function mkUser(tag: string, role: Role = Role.EMPLOYEE) {
   return db.user.create({
-    data: { entraOid: `adm-${tag}-${Math.random()}`, email: `${tag}-${Date.now()}-${Math.random()}@adm.test`, displayName: tag, role },
+    data: { email: `${tag}-${Date.now()}-${Math.random()}@adm.test`, displayName: tag, role },
   });
 }
 
@@ -36,12 +36,12 @@ describe("updateUserAdmin", () => {
     expect(updated.role).toBe(Role.FINANCE);
   });
 
-  it("pre-provisions a user by email (no entraOid until first login) and audits it", async () => {
+  it("pre-provisions a user by email (no linked identity until first login) and audits it", async () => {
     const admin = await mkUser("admin4", Role.ADMIN);
     const email = `pre-${Date.now()}@adm.test`;
     const user = await createPreprovisionedUser(admin.id, ` ${email.toUpperCase()} `);
     expect(user.email).toBe(email);
-    expect(user.entraOid).toBeNull();
+    expect(await db.authIdentity.count({ where: { userId: user.id } })).toBe(0);
     expect(user.displayName).toBe(email);
     expect(user.role).toBe(Role.EMPLOYEE);
     const log = await db.auditLog.findFirst({ where: { targetId: user.id, action: "user.preprovision" } });

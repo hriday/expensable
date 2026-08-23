@@ -17,7 +17,7 @@ afterAll(() => db.$disconnect());
 
 async function mkUser(tag: string, role: Role = Role.EMPLOYEE) {
   return db.user.create({
-    data: { entraOid: `uer-${tag}-${Date.now()}-${Math.random()}`, email: `${tag}-${Date.now()}-${Math.random()}@uer.test`, displayName: tag, role },
+    data: { email: `${tag}-${Date.now()}-${Math.random()}@uer.test`, displayName: tag, role },
   });
 }
 function asUser(u: { id: string; role: Role }) {

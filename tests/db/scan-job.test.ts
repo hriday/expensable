@@ -30,7 +30,7 @@ const EXTRACTION = {
 };
 
 async function mkReceipt(source: ReceiptSource = ReceiptSource.WEB) {
-  const user = await db.user.create({ data: { entraOid: `scan-${Date.now()}-${Math.random()}`, email: `scan-${Date.now()}-${Math.random()}@t.test`, displayName: "S" } });
+  const user = await db.user.create({ data: { email: `scan-${Date.now()}-${Math.random()}@t.test`, displayName: "S" } });
   return db.receipt.create({ data: { ownerId: user.id, imagePath: "/nonexistent.jpg", source, entityId: await defaultEntityId() } });
 }
 

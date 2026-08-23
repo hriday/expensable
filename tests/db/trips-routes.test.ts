@@ -15,7 +15,7 @@ afterAll(() => db.$disconnect());
 
 async function mkUser(tag: string) {
   return db.user.create({
-    data: { entraOid: `trr-${tag}-${Date.now()}-${Math.random()}`, email: `${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@trr.test`, displayName: tag },
+    data: { email: `${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@trr.test`, displayName: tag },
   });
 }
 const asUser = (u: { id: string }) => mockedAuth.mockResolvedValue({ user: { id: u.id, role: "EMPLOYEE" } } as never);

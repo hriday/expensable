@@ -10,7 +10,6 @@ afterAll(() => db.$disconnect());
 async function mkUser(tag: string, role: Role = Role.EMPLOYEE, managerId?: string) {
   return db.user.create({
     data: {
-      entraOid: `recat-${tag}-${Date.now()}-${Math.random()}`,
       email: `recat-${tag}-${Date.now()}-${Math.random()}@recat.test`,
       displayName: tag,
       role,

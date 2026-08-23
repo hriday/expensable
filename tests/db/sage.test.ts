@@ -74,7 +74,6 @@ function uniqueCode(prefix: string): string {
 async function mkUser(tag: string, role: Role = Role.EMPLOYEE, departmentId?: string | null) {
   return db.user.create({
     data: {
-      entraOid: `sage-${tag}-${Date.now()}-${Math.random()}`,
       email: `sage-${tag}-${Date.now()}-${Math.random()}@sage.test`,
       displayName: tag,
       role,

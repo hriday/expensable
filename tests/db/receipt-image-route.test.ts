@@ -32,7 +32,6 @@ afterAll(async () => {
 async function mkUser(tag: string) {
   return db.user.create({
     data: {
-      entraOid: `rir-${tag}-${Date.now()}-${Math.random()}`,
       email: `rir-${tag}-${Date.now()}-${Math.random()}@rir.test`,
       displayName: tag,
     },

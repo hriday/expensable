@@ -8,7 +8,6 @@ afterAll(() => db.$disconnect());
 async function mkUser(tag: string, overrides: Record<string, unknown> = {}) {
   return db.user.create({
     data: {
-      entraOid: `su-${tag}-${Date.now()}-${Math.random()}`,
       email: `su-${tag}-${Date.now()}-${Math.random()}@su.test`,
       displayName: tag,
       ...overrides,

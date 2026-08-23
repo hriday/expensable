@@ -10,10 +10,10 @@ afterAll(() => db.$disconnect());
 describe("schema", () => {
   it("stores a user with manager, and a receipt with line items and tax components", async () => {
     const manager = await db.user.create({
-      data: { entraOid: "oid-mgr", email: "mgr@example.com", displayName: "Manager", role: Role.EMPLOYEE },
+      data: { email: "mgr@example.com", displayName: "Manager", role: Role.EMPLOYEE },
     });
     const user = await db.user.create({
-      data: { entraOid: "oid-emp", email: "emp@example.com", displayName: "Emp", managerId: manager.id },
+      data: { email: "emp@example.com", displayName: "Emp", managerId: manager.id },
     });
     const cat = await db.category.upsert({
       where: { name: "Meals" },

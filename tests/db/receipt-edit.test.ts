@@ -10,7 +10,6 @@ afterAll(() => db.$disconnect());
 async function mkUser(tag: string) {
   return db.user.create({
     data: {
-      entraOid: `re-${tag}-${Date.now()}-${Math.random()}`,
       email: `${tag}-${Date.now()}-${Math.random()}@re.test`,
       displayName: tag,
     },

@@ -8,7 +8,7 @@ afterAll(() => db.$disconnect());
 
 async function mkUser(tag: string, role: Role = Role.ADMIN) {
   return db.user.create({
-    data: { entraOid: `cat-${tag}-${Math.random()}`, email: `${tag}-${Date.now()}-${Math.random()}@cat.test`, displayName: tag, role },
+    data: { email: `${tag}-${Date.now()}-${Math.random()}@cat.test`, displayName: tag, role },
   });
 }
 

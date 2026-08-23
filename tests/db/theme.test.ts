@@ -22,7 +22,6 @@ function session(userId: string) {
 async function mkUser(tag: string) {
   return db.user.create({
     data: {
-      entraOid: `theme-${tag}-${Date.now()}-${Math.random()}`,
       email: `theme-${tag}-${Date.now()}-${Math.random()}@theme.test`,
       displayName: tag,
     },

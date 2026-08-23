@@ -40,7 +40,6 @@ afterEach(() => {
 async function mkUser(tag: string) {
   return db.user.create({
     data: {
-      entraOid: `bo-${tag}-${Date.now()}-${Math.random()}`,
       email: `${tag}-${Date.now()}-${Math.random()}@bo.test`,
       displayName: tag,
       role: "ADMIN",

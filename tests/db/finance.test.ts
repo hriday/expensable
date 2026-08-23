@@ -19,7 +19,6 @@ afterAll(() => db.$disconnect());
 async function mkUser(tag: string, departmentId?: string | null) {
   return db.user.create({
     data: {
-      entraOid: `fin-${tag}-${Date.now()}-${Math.random()}`,
       email: `fin-${tag}-${Date.now()}-${Math.random()}@fin.test`,
       displayName: tag,
       departmentId: departmentId ?? null,

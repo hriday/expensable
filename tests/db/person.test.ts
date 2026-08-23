@@ -9,7 +9,6 @@ afterAll(() => db.$disconnect());
 async function mkUser(tag: string, opts: { managerId?: string | null; role?: Role } = {}) {
   return db.user.create({
     data: {
-      entraOid: `person-${tag}-${Date.now()}-${Math.random()}`,
       email: `person-${tag}-${Date.now()}-${Math.random()}@person.test`,
       displayName: tag,
       managerId: opts.managerId ?? null,

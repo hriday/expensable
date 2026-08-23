@@ -31,7 +31,6 @@ async function ensureDefaultCategory(): Promise<string> {
 async function mkUser(tag: string, overrides: Record<string, unknown> = {}) {
   return db.user.create({
     data: {
-      entraOid: `rp-${tag}-${Date.now()}-${Math.random()}`,
       email: `${tag}-${Date.now()}-${Math.random()}@rp.test`,
       displayName: tag,
       ...overrides,

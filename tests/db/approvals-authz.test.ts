@@ -26,7 +26,7 @@ function session(role: Role) {
 
 async function mkUser(tag: string, role: Role = Role.ADMIN) {
   return db.user.create({
-    data: { entraOid: `aa-${tag}-${Date.now()}-${Math.random()}`, email: `aa-${tag}-${Date.now()}-${Math.random()}@aa.test`, displayName: tag, role },
+    data: { email: `aa-${tag}-${Date.now()}-${Math.random()}@aa.test`, displayName: tag, role },
   });
 }
 

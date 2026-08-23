@@ -24,7 +24,7 @@ function uniqueCode(prefix: string): string {
 
 async function mkUser(tag: string) {
   return db.user.create({
-    data: { entraOid: `fsl-${tag}-${Date.now()}-${Math.random()}`, email: `fsl-${tag}-${Date.now()}-${Math.random()}@fsl.test`, displayName: tag },
+    data: { email: `fsl-${tag}-${Date.now()}-${Math.random()}@fsl.test`, displayName: tag },
   });
 }
 

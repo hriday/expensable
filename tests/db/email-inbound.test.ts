@@ -57,7 +57,6 @@ const FIXTURE_PNG = Buffer.from(
 async function mkUser(tag: string) {
   return db.user.create({
     data: {
-      entraOid: `ei-${tag}-${Date.now()}-${Math.random()}`,
       email: `${tag}-${Date.now()}-${Math.random()}@ei.test`,
       displayName: tag,
     },

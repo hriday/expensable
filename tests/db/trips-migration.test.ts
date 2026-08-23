@@ -6,7 +6,7 @@ afterAll(() => db.$disconnect());
 
 async function mkUser(tag: string, role: Role = Role.EMPLOYEE) {
   return db.user.create({
-    data: { entraOid: `tm-${tag}-${Date.now()}-${Math.random()}`, email: `${tag}-${Date.now()}-${Math.random()}@tm.test`, displayName: tag, role },
+    data: { email: `${tag}-${Date.now()}-${Math.random()}@tm.test`, displayName: tag, role },
   });
 }
 const uniq = (t: string) => `${t}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;

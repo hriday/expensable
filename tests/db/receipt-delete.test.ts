@@ -26,7 +26,6 @@ afterAll(async () => {
 async function mkUser(tag: string, overrides: Record<string, unknown> = {}) {
   return db.user.create({
     data: {
-      entraOid: `rd-${tag}-${Date.now()}-${Math.random()}`,
       email: `${tag}-${Date.now()}-${Math.random()}@rd.test`,
       displayName: tag,
       ...overrides,

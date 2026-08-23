@@ -11,7 +11,7 @@ afterAll(async () => {
 
 async function mkUser(tag: string) {
   return db.user.create({
-    data: { entraOid: `pv-${tag}-${Math.random()}`, email: `${tag}-${Date.now()}-${Math.random()}@pv.test`, displayName: tag },
+    data: { email: `${tag}-${Date.now()}-${Math.random()}@pv.test`, displayName: tag },
   });
 }
 

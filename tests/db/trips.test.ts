@@ -8,7 +8,7 @@ afterAll(() => db.$disconnect());
 
 async function mkUser(tag: string) {
   return db.user.create({
-    data: { entraOid: `tr-${tag}-${Date.now()}-${Math.random()}`, email: `${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@tr.test`, displayName: tag },
+    data: { email: `${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@tr.test`, displayName: tag },
   });
 }
 async function mkReceipt(ownerId: string, tripId: string | null, createdAt = new Date()) {

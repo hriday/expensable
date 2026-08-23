@@ -1,4 +1,5 @@
-import { Queue, JobsOptions } from "bullmq";
+import type { JobOpts } from "./queue/driver";
+import { selectDriver } from "./queue/index";
 
 export const QUEUE_SCAN = "scan-receipt";
 export const QUEUE_FX = "fetch-fx-rate";
@@ -18,43 +19,31 @@ export function connectionOptions(): Record<string, string | number | boolean | 
   return opts;
 }
 
-const queues = new Map<string, Queue>();
-function queue(name: string): Queue {
-  let q = queues.get(name);
-  if (!q) {
-    q = new Queue(name, { connection: connectionOptions() });
-    queues.set(name, q);
-  }
-  return q;
-}
-
-const SCAN_OPTS: JobsOptions = { attempts: 3, backoff: { type: "exponential", delay: 5000 }, removeOnComplete: 100, removeOnFail: 500 };
-const FX_OPTS: JobsOptions = { attempts: 5, backoff: { type: "exponential", delay: 30000 }, removeOnComplete: 100, removeOnFail: 500 };
-const EMAIL_OPTS: JobsOptions = { attempts: 5, backoff: { type: "exponential", delay: 30000 }, removeOnComplete: 100, removeOnFail: 500 };
-const NOTIFY_OPTS: JobsOptions = { attempts: 3, backoff: { type: "exponential", delay: 15000 }, removeOnComplete: 100, removeOnFail: 500 };
+const SCAN_OPTS: JobOpts = { attempts: 3, backoffMs: 5000, removeOnComplete: 100, removeOnFail: 500 };
+const FX_OPTS: JobOpts = { attempts: 5, backoffMs: 30000, removeOnComplete: 100, removeOnFail: 500 };
+const EMAIL_OPTS: JobOpts = { attempts: 5, backoffMs: 30000, removeOnComplete: 100, removeOnFail: 500 };
+const NOTIFY_OPTS: JobOpts = { attempts: 3, backoffMs: 15000, removeOnComplete: 100, removeOnFail: 500 };
 // A build's own status (PENDING/BUILDING/READY/FAILED) already lives on the ArchiveBundle
 // row, and a retry would re-run the whole zip build from scratch — keep attempts low so a
 // hard failure (e.g. a genuinely corrupt receipt file) surfaces as FAILED promptly instead
 // of retrying for minutes against something that won't self-heal.
-const BUILD_ARCHIVE_OPTS: JobsOptions = { attempts: 2, backoff: { type: "exponential", delay: 30000 }, removeOnComplete: 20, removeOnFail: 100 };
-// No `attempts`/`backoff`: a missed poll just means the next scheduled tick (default 60s
-// later) picks up whatever's still unread - retrying the same tick adds nothing.
-const POLL_INBOX_OPTS: JobsOptions = { removeOnComplete: 20, removeOnFail: 50 };
-// Fixed id for the single repeatable poll-inbox scheduler (see upsertPollInboxScheduler) -
-// stable across restarts so upsertJobScheduler updates the same scheduler instead of
-// creating a duplicate one every time the worker boots.
-const POLL_INBOX_SCHEDULER_ID = "poll-inbox-scheduler";
+const BUILD_ARCHIVE_OPTS: JobOpts = { attempts: 2, backoffMs: 30000, removeOnComplete: 20, removeOnFail: 100 };
+// poll-inbox is never enqueued one-off via `enqueue*` - only scheduled, via
+// upsertPollInboxScheduler below - so it has no *_OPTS constant of its own here; its
+// {removeOnComplete:20, removeOnFail:50} tuning (no attempts/backoff: a missed poll just
+// means the next scheduled tick, default 60s later, picks up whatever's still unread) lives
+// in QueueDriver.upsertScheduler's implementation.
 
 export async function enqueueScanReceipt(receiptId: string) {
-  await queue(QUEUE_SCAN).add("scan", { receiptId }, SCAN_OPTS);
+  await selectDriver().enqueue(QUEUE_SCAN, { receiptId }, SCAN_OPTS);
 }
 
 export async function enqueueFetchFxRate(receiptId: string) {
-  await queue(QUEUE_FX).add("fx", { receiptId }, FX_OPTS);
+  await selectDriver().enqueue(QUEUE_FX, { receiptId }, FX_OPTS);
 }
 
 export async function enqueueSendEmail(kind: Exclude<SendEmailKind, "inbound-rejected">, reportId: string) {
-  await queue(QUEUE_EMAIL).add("email", { kind, reportId }, EMAIL_OPTS);
+  await selectDriver().enqueue(QUEUE_EMAIL, { kind, reportId }, EMAIL_OPTS);
 }
 
 // Plan 16 Task 2: unlike every other send-email kind, an inbound-rejection notice isn't
@@ -62,15 +51,15 @@ export async function enqueueSendEmail(kind: Exclude<SendEmailKind, "inbound-rej
 // didn't yield a receipt — so this takes a userId instead of a reportId on a distinct job
 // shape (see JobData in src/jobs/registry.ts).
 export async function enqueueInboundRejectedEmail(userId: string) {
-  await queue(QUEUE_EMAIL).add("email", { kind: "inbound-rejected" as const, userId }, EMAIL_OPTS);
+  await selectDriver().enqueue(QUEUE_EMAIL, { kind: "inbound-rejected" as const, userId }, EMAIL_OPTS);
 }
 
 export async function enqueueSendNotification(receiptId: string) {
-  await queue(QUEUE_NOTIFY).add("notify", { receiptId }, NOTIFY_OPTS);
+  await selectDriver().enqueue(QUEUE_NOTIFY, { receiptId }, NOTIFY_OPTS);
 }
 
 export async function enqueueBuildArchive(bundleId: string) {
-  await queue(QUEUE_BUILD_ARCHIVE).add("build-archive", { bundleId }, BUILD_ARCHIVE_OPTS);
+  await selectDriver().enqueue(QUEUE_BUILD_ARCHIVE, { bundleId }, BUILD_ARCHIVE_OPTS);
 }
 
 /**
@@ -80,17 +69,13 @@ export async function enqueueBuildArchive(bundleId: string) {
  * need to know whether a scheduler already exists.
  */
 export async function upsertPollInboxScheduler(intervalSec: number): Promise<void> {
-  await queue(QUEUE_POLL_INBOX).upsertJobScheduler(
-    POLL_INBOX_SCHEDULER_ID,
-    { every: intervalSec * 1000 },
-    { name: "poll-inbox", data: {}, opts: POLL_INBOX_OPTS }
-  );
+  await selectDriver().upsertScheduler("poll-inbox-scheduler", QUEUE_POLL_INBOX, intervalSec);
 }
 
 /** Removes the poll-inbox scheduler if one exists. A no-op (no error) if it doesn't -
  * safe to call unconditionally on every worker boot when polling is disabled. */
 export async function removePollInboxScheduler(): Promise<void> {
-  await queue(QUEUE_POLL_INBOX).removeJobScheduler(POLL_INBOX_SCHEDULER_ID);
+  await selectDriver().removeScheduler("poll-inbox-scheduler");
 }
 
 /**
@@ -128,8 +113,5 @@ export function resolvePollIntervalSec(raw: string | undefined): number {
 }
 
 export async function closeQueues(): Promise<void> {
-  for (const q of queues.values()) {
-    await q.close();
-  }
-  queues.clear();
+  await selectDriver().close();
 }

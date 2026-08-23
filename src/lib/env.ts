@@ -88,6 +88,19 @@ export function assertRequiredEnv(env: NodeJS.ProcessEnv = process.env): void {
     );
   }
 
+  const qd = (env.QUEUE_DRIVER ?? "auto").toLowerCase();
+  if (!["auto", "redis", "postgres"].includes(qd)) {
+    errors.push(`QUEUE_DRIVER must be auto|redis|postgres (got "${qd}")`);
+  }
+  if (qd === "redis" && !env.REDIS_URL) {
+    errors.push("QUEUE_DRIVER=redis requires REDIS_URL");
+  }
+
+  const wm = (env.WORKER_MODE ?? "embedded").toLowerCase();
+  if (!["embedded", "external"].includes(wm)) {
+    errors.push(`WORKER_MODE must be embedded|external (got "${wm}")`);
+  }
+
   if (errors.length > 0) {
     throw new Error(`Environment validation failed:\n- ${errors.join("\n- ")}`);
   }

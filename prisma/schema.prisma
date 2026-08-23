@@ -350,6 +350,22 @@ model PhoneVerification {
   createdAt DateTime @default(now())
 }
 
+// Pluggable auth (Spec B Task 6): the single-use, hashed-at-rest, time-limited token behind
+// both the invite ("set your password") and forgot-password flows. Only tokenHash (sha256 of
+// the raw token) is ever persisted — the raw token exists only in the emailed link, never in
+// the DB — so a DB read/leak alone can't be used to set an account's password. See
+// src/lib/auth/password-token.ts for issue/consume.
+model PasswordSetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
 // Plan 21: additional inbound-receipt sender addresses a user has verified. A row with
 // verifiedAt = null is a pending verification (the address itself is the durable record, so
 // there's no separate pending table like PhoneVerification). Only verified rows ever match

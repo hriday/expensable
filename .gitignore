@@ -58,3 +58,7 @@ hriday@*
 
 # Security review working docs (never ship)
 SECURITY-REVIEW-*.md
+
+# SDD / agent scratch
+.superpowers/
+.playwright-mcp/

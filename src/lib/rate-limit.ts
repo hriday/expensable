@@ -65,6 +65,29 @@ export async function checkRateLimit(key: string, limit: number, windowSeconds: 
   }
 }
 
+/**
+ * Read-only companion to checkRateLimit: reports whether `key`'s window is ALREADY at/over
+ * `limit`, without incrementing it. For callers that only want to increment on certain
+ * outcomes (e.g. password-login lockout, Task 7 fix: only failed attempts should count
+ * toward the lockout, but a locked-out account must still block a correct password) —
+ * `checkRateLimit` alone can't express that, since every call increments.
+ *
+ * Fails OPEN (returns `false`, i.e. "not limited") on any Redis error, matching
+ * checkRateLimit's own fail-open ruling — a Redis outage must never lock everyone out.
+ */
+export async function isRateLimited(key: string, limit: number): Promise<boolean> {
+  const redisKey = `rl:${key}`;
+  try {
+    const redis = getClient();
+    const raw = await redis.get(redisKey);
+    const count = raw ? Number(raw) : 0;
+    return count >= limit;
+  } catch (err) {
+    console.warn(`[rate-limit] Redis error checking "${redisKey}" — failing open:`, err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
 /** Closes the shared client, if one was ever created. For graceful shutdown / test teardown. */
 export async function closeRateLimiter(): Promise<void> {
   if (client) {

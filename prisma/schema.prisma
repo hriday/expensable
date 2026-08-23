@@ -63,6 +63,13 @@ enum ArchiveStatus {
   FAILED
 }
 
+enum JobState {
+  PENDING
+  ACTIVE
+  COMPLETED
+  FAILED
+}
+
 model User {
   id                   String          @id @default(cuid())
   email                String          @unique
@@ -423,4 +430,21 @@ model BankingInfo {
   confirmedAt       DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
+}
+
+model Job {
+  id           String    @id @default(cuid())
+  queue        String
+  data         Json
+  state        JobState  @default(PENDING)
+  attemptsMade Int       @default(0)
+  maxAttempts  Int       @default(1)
+  backoffMs    Int       @default(0)
+  runAt        DateTime  @default(now())
+  lockedAt     DateTime?
+  lockedBy     String?
+  lastError    String?
+  createdAt    DateTime  @default(now())
+
+  @@index([queue, state, runAt])
 }

@@ -130,6 +130,34 @@ export function buildProviders(
   return providers;
 }
 
+// Server-safe helper for the /login page: reflects the SAME env gating as
+// buildProviders() above, but WITHOUT instantiating the real provider
+// factories (no MicrosoftEntraID/Google/Credentials imports touched here for
+// the decision itself — just process.env reads), and deliberately EXCLUDES
+// dev-bypass (that stays gated separately via devBypassEnabled/isDevBypassEnabled()
+// so the login page's dev-only styling/copy stays distinct from real providers).
+export function configuredProviders(): { id: string; name: string; kind: "oauth" | "password" }[] {
+  const providers: { id: string; name: string; kind: "oauth" | "password" }[] = [];
+
+  if (process.env.AUTH_MICROSOFT_ENTRA_ID_ID) {
+    providers.push({ id: "microsoft-entra-id", name: "Microsoft", kind: "oauth" });
+  }
+
+  if (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET) {
+    providers.push({ id: "google", name: "Google", kind: "oauth" });
+  }
+
+  if (process.env.AUTH_OIDC_ISSUER) {
+    providers.push({ id: "oidc", name: process.env.AUTH_OIDC_NAME ?? "SSO", kind: "oauth" });
+  }
+
+  if (process.env.AUTH_PASSWORD_ENABLED !== "0") {
+    providers.push({ id: "password", name: "Email and password", kind: "password" });
+  }
+
+  return providers;
+}
+
 const providers = buildProviders();
 
 export const authConfig = {

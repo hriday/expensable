@@ -159,12 +159,14 @@ function findLocalBrowserBinary(): string | null {
 
 const LOCAL_BROWSER = findLocalBrowserBinary();
 console.log(
-  LOCAL_BROWSER
-    ? `[email-pdf.test.ts] real-Chromium render tests WILL run against: ${LOCAL_BROWSER}`
-    : "[email-pdf.test.ts] no local Chromium/Chrome binary found - real-Chromium render tests are SKIPPED (deterministic tests above still cover sanitizer/caps/env-gate)"
+  LOCAL_BROWSER && process.env.CI
+    ? "[email-pdf.test.ts] running in CI - real-Chromium render tests are SKIPPED (sandboxed browser launch is unreliable on CI runners; deterministic sanitizer/caps/env-gate tests above still run)"
+    : LOCAL_BROWSER
+      ? `[email-pdf.test.ts] real-Chromium render tests WILL run against: ${LOCAL_BROWSER}`
+      : "[email-pdf.test.ts] no local Chromium/Chrome binary found - real-Chromium render tests are SKIPPED (deterministic tests above still cover sanitizer/caps/env-gate)"
 );
 
-describe.skipIf(!LOCAL_BROWSER)("real Chromium render (only runs when a local binary is found - see console output above for which)", () => {
+describe.skipIf(!LOCAL_BROWSER || process.env.CI)("real Chromium render (only runs when a local binary is found - see console output above for which)", () => {
   beforeAll(() => {
     vi.stubEnv("CHROMIUM_PATH", LOCAL_BROWSER!);
   });

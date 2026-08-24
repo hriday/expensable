@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach, afterAll, beforeAll } from "vitest";
+import { describe, it, expect, vi, afterEach, afterAll, beforeAll, beforeEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -20,6 +20,19 @@ beforeAll(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+// F1 fix (deploy-flexibility final review): tests below (e.g. "retries once after a network
+// error", "accepts what it can...") enqueue a scan job but don't drain it, which would
+// otherwise leave a stale job sitting in the shared `scan-receipt` Redis queue for a later
+// test's drainOneScanJob() to pop instead of its own just-enqueued job (drainOneScanJob grabs
+// whatever's first, FIFO) - a cross-test/cross-file ID-mismatch flake. Obliterating before
+// every test guarantees each drainOneScanJob() call only ever sees jobs that test itself
+// enqueued.
+beforeEach(async () => {
+  const q = new Queue(QUEUE_SCAN, { connection: connectionOptions() });
+  await q.obliterate({ force: true });
+  await q.close();
+});
 
 afterAll(async () => {
   process.env.RECEIPTS_DIR = origReceiptsDir;

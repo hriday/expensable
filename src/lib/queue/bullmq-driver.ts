@@ -16,7 +16,6 @@ export function toBullJobsOptions(opts: JobOpts): JobsOptions {
 export class BullMqDriver implements QueueDriver {
   private queues = new Map<string, Queue>();
   private workers: Worker[] = [];
-  private SCHEDULER_INTERVAL_KEY = "poll-inbox-scheduler";
 
   private queue(name: string): Queue {
     let q = this.queues.get(name);

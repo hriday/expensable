@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -35,6 +35,18 @@ beforeAll(async () => {
   server = startInboundSmtp(0);
   await new Promise<void>((resolve) => server.server.once("listening", resolve));
   port = (server.server.address() as AddressInfo).port;
+});
+
+// F1 fix (deploy-flexibility final review): a test in this file that accepts a receipt but
+// doesn't drain its scan job (e.g. the CC'd-delivery case) would otherwise leave a stale job
+// sitting in the shared `scan-receipt` Redis queue for the NEXT test's drainOneScanJob() to
+// pop instead of its own just-enqueued job (drainOneScanJob grabs whatever's first, FIFO) -
+// a cross-test/cross-file ID-mismatch flake. Obliterating before every test guarantees each
+// drainOneScanJob() call only ever sees jobs that test itself enqueued.
+beforeEach(async () => {
+  const q = new Queue(QUEUE_SCAN, { connection: connectionOptions() });
+  await q.obliterate({ force: true });
+  await q.close();
 });
 
 afterAll(async () => {

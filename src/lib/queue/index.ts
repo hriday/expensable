@@ -11,6 +11,7 @@ export function resolvedQueueDriver(): "redis" | "postgres" {
   if (mode === "redis") resolved = "redis";
   else if (mode === "postgres") resolved = "postgres";
   else resolved = process.env.REDIS_URL ? "redis" : "postgres";
+  console.log(`[queue] driver=${resolved}`);
   return resolved;
 }
 

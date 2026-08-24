@@ -6,6 +6,10 @@ import type { JobOpts, QueueDriver } from "./driver";
 type Registration = { handler: JobHandler; concurrency: number; removeOnFail: number };
 const POLL_INTERVAL_MS = 750;
 
+// Jobs are processed AT-LEAST-ONCE: a handler that runs longer than VISIBILITY_TIMEOUT_MS
+// has no lock renewal, so it may be reclaimed by `recoverStalled` and run again by another
+// poll cycle (same contract as BullMQ's stalled-job recovery). Handlers must tolerate
+// re-execution. 5 minutes is chosen so a crashed poller's in-flight jobs recover promptly.
 export const VISIBILITY_TIMEOUT_MS = 5 * 60_000;
 
 export class PgDriver implements QueueDriver {
@@ -32,7 +36,11 @@ export class PgDriver implements QueueDriver {
     this.timers.set(queue, setTimeout(tick, POLL_INTERVAL_MS));
   }
 
-  /** Resets `ACTIVE` rows for `queue` whose `lockedAt` is older than `visibilityMs` back to `PENDING`. Returns the count reclaimed. */
+  /**
+   * Resets `ACTIVE` rows for `queue` whose `lockedAt` is older than `visibilityMs` back to `PENDING`. Returns the count reclaimed.
+   * This is what makes job processing at-least-once: a handler still running past `visibilityMs` gets its job reclaimed and
+   * re-run elsewhere, so handlers must be safe to execute more than once for the same job.
+   */
   async recoverStalled(queue: string, visibilityMs: number = VISIBILITY_TIMEOUT_MS): Promise<number> {
     const cutoff = new Date(Date.now() - visibilityMs);
     const res = await db.job.updateMany({

@@ -122,6 +122,11 @@ resolved driver is `postgres`, so a Redis-driver install always needs
 Run only **one** worker process — the mailbox-polling job in particular
 is not safe to run concurrently.
 
+Jobs are processed **at-least-once** on both drivers: a stalled job (one
+whose worker died or hung) is reclaimed and re-run by a later poll cycle,
+so handlers are written to tolerate occasional re-execution — the same
+behavior as Redis/BullMQ's stalled-job recovery.
+
 ## 5. Install the systemd units
 
 ```bash

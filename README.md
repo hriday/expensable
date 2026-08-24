@@ -3,51 +3,55 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/hriday/expensable/actions/workflows/ci.yml/badge.svg)](https://github.com/hriday/expensable/actions/workflows/ci.yml)
 
-**Open-source, self-hosted corporate expense management** — receipt scanning, approvals, and accounting export, that you run on your own infrastructure.
+**Snap a receipt — it files itself.** Expensable is an open-source, self-hosted expense app: it reads the receipt, walks it through approvals, and exports a clean batch to your accounting system. You run it on your own server; there's no per-seat SaaS bill.
 
-🌐 **[expensable.ca](https://expensable.ca)** — overview and screenshots; a live demo is coming soon.
+🌐 **[expensable.ca](https://expensable.ca)** — overview and screenshots (a live demo is coming soon)
 
-> Status: pre-release / public beta. Interfaces and setup are still settling.
+![Expensable reads a receipt and fills in the merchant, date, currency, total, category and tax automatically.](docs/assets/receipt-screenshot.png)
+
+> **Status:** public beta. It's tested and in real use, but interfaces are still settling — pin a commit if you deploy it.
 
 ## What it does
 
-- **AI receipt capture** — snap or forward a receipt; it extracts merchant, date, amounts, tax, and currency, and suggests a GL category.
-- **Multi-currency** — foreign receipts convert to your home currency with the rate recorded.
-- **Approvals** — configurable rules: auto-approve small reports, single approval, or dual (two-person) approval, with escalation.
-- **Accounting export** — export approved reports for your accounting system (Sage Intacct today; more targets planned).
-- **Intake everywhere** — web upload, email-to-inbox, and SMS.
-- **Bring your own config** — a fresh install ships with no company data. Import your GL categories, entities, departments, tax settings, and approval rules from a JSON bundle (or categories from CSV) via **Admin → Configuration**. See [`docs/configuration.md`](docs/configuration.md).
+- **Reads receipts for you** — snap or forward one; it extracts the merchant, date, amounts, tax, and currency and suggests a category.
+- **Handles multiple currencies** — foreign receipts convert to your home currency, with the rate recorded.
+- **Routes approvals** — auto-approve small reports, single sign-off, or two-person approval, with escalation.
+- **Exports to your books** — a clean batch for your accounting system (Sage Intacct today; a configurable CSV and more targets in progress).
+- **Takes receipts from anywhere** — web upload, email-to-inbox, or SMS.
 
-## Quick start
+A fresh install ships with **no company data** — you import your own categories, entities, and approval rules from **Admin → Configuration**.
 
-Requires **Node.js 22**, **Postgres 16**, **Redis 7** (Docker Compose provides these for local dev).
+## Try it locally
+
+You need **Node.js 22** and **Postgres 16**. Redis is **optional** — without it, background jobs run on a Postgres-backed queue.
 
 ```bash
-cp .env.example .env          # then set a real AUTH_SECRET (openssl rand -base64 32)
-docker compose -f docker-compose.dev.yml up -d   # postgres + redis
+git clone https://github.com/hriday/expensable && cd expensable
+cp .env.example .env                              # then set AUTH_SECRET: openssl rand -base64 32
+docker compose -f docker-compose.dev.yml up -d    # postgres (+ redis) for local dev
 npm ci --legacy-peer-deps
-npx prisma migrate deploy      # creates the schema + one default entity
-npm run dev
+npx prisma generate && npx prisma migrate deploy
+npm run dev                                        # → http://localhost:3000
 ```
 
-Then sign in, open **Admin → Configuration**, and import your organization's config. Deployment guides (Docker, reverse-proxy, backups, integrations) live in [`docs/deploy/`](docs/deploy/).
+Sign in, open **Admin → Configuration**, and import your setup. That's it.
 
-## Tech
+## Deploying it
 
-Next.js 15 (App Router) · Prisma / Postgres · BullMQ / Redis · Auth.js · Tailwind.
+Run it however you like — Expensable doesn't insist on a stack:
 
-## Demo
+- **Docker Compose** — the batteries-included path.
+- **Bare metal / systemd** — Node + Postgres on a VM, no Docker, no Redis. See [`docs/deploy/bare-metal.md`](docs/deploy/bare-metal.md).
+- **One-click PaaS** — blueprints for Render, Railway, and Fly are in the repo.
 
-A hosted demo is coming soon at **[expensable.ca](https://expensable.ca)**.
+Deployment, reverse-proxy, backup, and integration guides live in [`docs/deploy/`](docs/deploy/). Configuration is documented in [`docs/configuration.md`](docs/configuration.md).
 
-## License
+## Built with
 
-Expensable is released under the [MIT License](LICENSE).
+Next.js 15 (App Router) · Prisma / Postgres · BullMQ (Redis-optional) · Auth.js · Tailwind.
 
-## Contributing
+## License · Contributing · Security
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for dev setup and how to run the checks. Please open an issue to discuss substantial changes first.
-
-## Security
-
-Found a vulnerability? Please report it privately — see [SECURITY.md](SECURITY.md). Do not open a public issue for security reports.
+- Released under the [MIT License](LICENSE).
+- Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Please open an issue to discuss substantial changes first.
+- Found a vulnerability? Report it privately via [SECURITY.md](SECURITY.md) — not a public issue.

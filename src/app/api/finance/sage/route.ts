@@ -11,11 +11,11 @@ function round2(n: number): number {
 }
 
 // `withPaid`: a never-exported report can never be paid (setReportPaid requires
-// sageExportedAt not null), so the exportable list skips the paidBy join entirely - only
+// exportedAt not null), so the exportable list skips the paidBy join entirely - only
 // the exported list (which the Paid checkbox column reads) needs it.
-async function listReports(sageExportedAt: null | { not: null }, withPaid: boolean) {
+async function listReports(exportedAt: null | { not: null }, withPaid: boolean) {
   const reports = await db.expenseReport.findMany({
-    where: { status: ReportStatus.APPROVED, sageExportedAt },
+    where: { status: ReportStatus.APPROVED, exportedAt },
     include: {
       owner: { select: { displayName: true } },
       ...(withPaid ? { paidBy: { select: { displayName: true } } } : {}),

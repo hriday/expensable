@@ -79,7 +79,7 @@ export async function reassignReceiptEntity(
       throw new Error("locked: this receipt was reassigned by another update — reload and try again");
     }
 
-    const postExport = receipt.report?.sageExportedAt != null;
+    const postExport = receipt.report?.exportedAt != null;
 
     await tx.auditLog.create({
       data: {

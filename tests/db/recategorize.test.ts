@@ -27,14 +27,14 @@ async function mkCategory(tag: string, active = true) {
 async function mkReport(opts: {
   ownerId: string;
   status?: ReportStatus;
-  sageExportedAt?: Date | null;
+  exportedAt?: Date | null;
 }) {
   return db.expenseReport.create({
     data: {
       name: `recat-report-${Math.random()}`,
       ownerId: opts.ownerId,
       status: opts.status ?? ReportStatus.APPROVED,
-      sageExportedAt: opts.sageExportedAt ?? null,
+      exportedAt: opts.exportedAt ?? null,
     },
   });
 }
@@ -162,7 +162,7 @@ describe("recategorizeReceipt", () => {
     const owner = await mkUser("owner-g");
     const from = await mkCategory("from-g");
     const to = await mkCategory("to-g");
-    const report = await mkReport({ ownerId: owner.id, sageExportedAt: new Date("2031-01-01") });
+    const report = await mkReport({ ownerId: owner.id, exportedAt: new Date("2031-01-01") });
     const receipt = await mkReceipt({ ownerId: owner.id, reportId: report.id, categoryId: from.id });
 
     const result = await recategorizeReceipt(finance.id, receipt.id, to.id);

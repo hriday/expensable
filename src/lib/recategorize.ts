@@ -98,7 +98,7 @@ export async function recategorizeReceipt(
       throw new Error("locked: this receipt was recategorized by another update — reload and try again");
     }
 
-    const postExport = report.sageExportedAt != null;
+    const postExport = report.exportedAt != null;
 
     await tx.auditLog.create({
       data: {

@@ -101,7 +101,7 @@ describe("GET /api/finance/sage: entityCodes (Plan 18 Task 2)", () => {
     const report = await db.expenseReport.create({
       data: {
         name: `Exported Entity Report ${Math.random()}`, ownerId: owner.id, status: ReportStatus.APPROVED,
-        decidedAt: new Date("2031-05-03"), sageExportedAt: new Date("2031-05-04"),
+        decidedAt: new Date("2031-05-03"), exportedAt: new Date("2031-05-04"),
       },
     });
     await db.receipt.create({

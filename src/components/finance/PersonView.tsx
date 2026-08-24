@@ -13,7 +13,7 @@ export type ReportRow = {
   totalCad: string;
   receiptCount: number;
   decidedAt: string | null;
-  sageExportedAt: string | null;
+  exportedAt: string | null;
   paidAt: string | null;
   paidByName: string | null;
 };
@@ -244,7 +244,7 @@ function ReportTable({ rows, showPaidColumns, emptyLabel }: { rows: ReportRow[];
                 {formatMoney(r.totalCad, "CAD")}
               </td>
               <td className="p-3">{fmtDate(r.decidedAt)}</td>
-              <td className="p-3">{fmtDate(r.sageExportedAt)}</td>
+              <td className="p-3">{fmtDate(r.exportedAt)}</td>
               {showPaidColumns && <td className="p-3">{fmtDate(r.paidAt)}</td>}
               {showPaidColumns && <td className="p-3">{r.paidByName ?? "—"}</td>}
             </tr>

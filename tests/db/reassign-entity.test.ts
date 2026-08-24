@@ -28,13 +28,13 @@ async function mkEntity(tag: string, active = true) {
   });
 }
 
-async function mkReport(opts: { ownerId: string; status?: ReportStatus; sageExportedAt?: Date | null }) {
+async function mkReport(opts: { ownerId: string; status?: ReportStatus; exportedAt?: Date | null }) {
   return db.expenseReport.create({
     data: {
       name: `reent-report-${Math.random()}`,
       ownerId: opts.ownerId,
       status: opts.status ?? ReportStatus.APPROVED,
-      sageExportedAt: opts.sageExportedAt ?? null,
+      exportedAt: opts.exportedAt ?? null,
     },
   });
 }
@@ -197,7 +197,7 @@ describe("reassignReceiptEntity", () => {
     const owner = await mkUser("owner-j");
     const from = await mkEntity("from-j");
     const to = await mkEntity("to-j");
-    const report = await mkReport({ ownerId: owner.id, sageExportedAt: new Date("2031-01-01") });
+    const report = await mkReport({ ownerId: owner.id, exportedAt: new Date("2031-01-01") });
     const receipt = await mkReceipt({ ownerId: owner.id, reportId: report.id, entityId: from.id });
 
     const result = await reassignReceiptEntity(finance.id, receipt.id, to.id);

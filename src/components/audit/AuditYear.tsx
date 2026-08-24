@@ -14,7 +14,7 @@ export type AuditReportRow = {
   receiptCount: number;
   decidedAt: string;
   approverName: string | null;
-  sageExportedAt: string | null;
+  exportedAt: string | null;
   paidAt: string | null;
   paidByName: string | null;
 };
@@ -168,7 +168,7 @@ export function AuditYear({
                   </td>
                   <td className="p-3">{fmtDate(r.decidedAt)}</td>
                   <td className="p-3">{r.approverName ?? "—"}</td>
-                  <td className="p-3">{fmtDate(r.sageExportedAt)}</td>
+                  <td className="p-3">{fmtDate(r.exportedAt)}</td>
                   <td className="p-3">{fmtDate(r.paidAt)}</td>
                   <td className="p-3">{r.paidByName ?? "—"}</td>
                 </tr>

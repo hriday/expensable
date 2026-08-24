@@ -189,10 +189,10 @@ function emptyRow(): Record<string, string> {
 
 /**
  * Builds a Sage Intacct AP bill-import CSV for the given APPROVED report ids, and (unless
- * `reexport`) stamps `sageExportedAt` + audits `report.sage_export` for each in the same
+ * `reexport`) stamps `exportedAt` + audits `report.sage_export` for each in the same
  * transaction as the read/validation/build - so a concurrent double-export can't both pass
  * the "not already exported" check and both stamp/download. `reexport: true` re-downloads
- * already-exported reports without touching `sageExportedAt`, auditing `report.sage_reexport`
+ * already-exported reports without touching `exportedAt`, auditing `report.sage_reexport`
  * instead.
  *
  * Per-line dimensions (Plan 13): LOCATION_ID comes from the receipt's own `entity.code` (not
@@ -222,7 +222,7 @@ function emptyRow(): Record<string, string> {
  *                           be able to export (and, via setReportPaid, pay) their own
  *                           disbursement. Only checked when opts.actorId is set (a system/
  *                           script call with no actor has no self to check against).
- *  - /already exported/   - one or more reports already have sageExportedAt set (!reexport)
+ *  - /already exported/   - one or more reports already have exportedAt set (!reexport)
  *  - /missing sage code/  - one or more receipts' category has no glCode
  *  - /inactive entity/    - one or more receipts' entity is inactive or has no code (named)
  *  - /tax exceeds/        - one or more receipts' tax total exceeds the receipt's CAD amount
@@ -285,7 +285,7 @@ async function buildSageExportOnce(
     }
 
     if (!opts.reexport) {
-      const alreadyExported = found.filter((r) => r.sageExportedAt !== null);
+      const alreadyExported = found.filter((r) => r.exportedAt !== null);
       if (alreadyExported.length > 0) {
         throw new Error(`report(s) already exported: ${alreadyExported.map((r) => r.name).join(", ")}`);
       }
@@ -364,7 +364,7 @@ async function buildSageExportOnce(
     }
 
     // Atomic export stamp (Plan 5/13; skipped entirely when `reexport: true`) - mirrors
-    // decideReport/submitReport: the WHERE re-asserts sageExportedAt: null, so a concurrent
+    // decideReport/submitReport: the WHERE re-asserts exportedAt: null, so a concurrent
     // export that already committed its own stamp between our initial read above and this
     // UPDATE causes Postgres to re-evaluate the predicate against the post-commit row (after
     // acquiring the row lock) and match zero rows for it. Comparing `count` to
@@ -378,8 +378,8 @@ async function buildSageExportOnce(
     // never actually happened.
     if (!opts.reexport) {
       const flipped = await tx.expenseReport.updateMany({
-        where: { id: { in: reportIds }, sageExportedAt: null },
-        data: { sageExportedAt: new Date() },
+        where: { id: { in: reportIds }, exportedAt: null },
+        data: { exportedAt: new Date() },
       });
       if (flipped.count !== reportIds.length) {
         throw new Error("report(s) already exported: lost the race to a concurrent export");
@@ -462,7 +462,7 @@ async function buildSageExportOnce(
     }
 
     // Re-fetched (not just `found`) so the returned rows reflect every write above -
-    // sageExportedAt (non-reexport) and, in both branches, any freshly assigned BILL_NO
+    // exportedAt (non-reexport) and, in both branches, any freshly assigned BILL_NO
     // (a normal export always assigns one; a reexport only when backfilling a legacy report).
     const reports = await tx.expenseReport.findMany({ where: { id: { in: reportIds } } });
 

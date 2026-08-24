@@ -14,7 +14,7 @@ export type ReportRow = {
   totalCad: string;
   receiptCount: number;
   decidedAt: string | null;
-  sageExportedAt: string | null;
+  exportedAt: string | null;
   paidAt: string | null;
   paidByName: string | null;
 };
@@ -32,7 +32,7 @@ type ReportWithReceipts = {
   name: string;
   status: ReportStatus;
   decidedAt: Date | null;
-  sageExportedAt: Date | null;
+  exportedAt: Date | null;
   paidAt: Date | null;
   paidBy: { displayName: string } | null;
   receipts: Array<{ total: Prisma.Decimal | null; homeAmount: Prisma.Decimal | null }>;
@@ -50,7 +50,7 @@ function toReportRow(report: ReportWithReceipts): ReportRow {
     totalCad: reportTotalCad(report).toFixed(2),
     receiptCount: report.receipts.length,
     decidedAt: report.decidedAt ? report.decidedAt.toISOString() : null,
-    sageExportedAt: report.sageExportedAt ? report.sageExportedAt.toISOString() : null,
+    exportedAt: report.exportedAt ? report.exportedAt.toISOString() : null,
     paidAt: report.paidAt ? report.paidAt.toISOString() : null,
     paidByName: report.paidBy?.displayName ?? null,
   };
@@ -61,7 +61,7 @@ const REPORT_SELECT = {
   name: true,
   status: true,
   decidedAt: true,
-  sageExportedAt: true,
+  exportedAt: true,
   paidAt: true,
   paidBy: { select: { displayName: true } },
   receipts: { select: { total: true, homeAmount: true } },

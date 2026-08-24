@@ -66,7 +66,7 @@ export default async function ReportDetailPage({ params }: { params: Promise<{ i
     owner: { displayName: report.owner.displayName, email: report.owner.email },
     paidAt: isFinanceOrAdmin && report.paidAt ? report.paidAt.toISOString() : null,
     paidByName: isFinanceOrAdmin ? (report.paidBy?.displayName ?? null) : null,
-    postExport: report.sageExportedAt != null,
+    postExport: report.exportedAt != null,
     // Dual approval (Plan 14 Task 2): visible to owner + approver views alike — no
     // finance/admin gate, unlike paidAt/paidByName above.
     firstApprovedByName: report.firstApprovedBy?.displayName ?? null,

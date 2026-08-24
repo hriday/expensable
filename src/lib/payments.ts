@@ -41,7 +41,7 @@ export async function setReportPaid(
 
     if (paid) {
       const flipped = await tx.expenseReport.updateMany({
-        where: { id: reportId, status: ReportStatus.APPROVED, sageExportedAt: { not: null }, paidAt: null },
+        where: { id: reportId, status: ReportStatus.APPROVED, exportedAt: { not: null }, paidAt: null },
         data: { paidAt: new Date(), paidById: actorId },
       });
       if (flipped.count !== 1) {

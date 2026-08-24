@@ -212,7 +212,7 @@ describe("listMyReports", () => {
       where: { id: report.id },
       data: {
         status: ReportStatus.APPROVED,
-        sageExportedAt: new Date(),
+        exportedAt: new Date(),
         paidAt: new Date(),
         paidById: finance.id,
       },

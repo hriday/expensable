@@ -18,7 +18,7 @@ async function mkUser(tag: string, role: Role = Role.EMPLOYEE) {
 async function mkReport(opts: {
   ownerTag: string;
   status?: ReportStatus;
-  sageExportedAt?: Date | null;
+  exportedAt?: Date | null;
   paidAt?: Date | null;
   paidById?: string | null;
 }) {
@@ -28,7 +28,7 @@ async function mkReport(opts: {
       name: `paid-report-${opts.ownerTag}-${Math.random()}`,
       ownerId: owner.id,
       status: opts.status ?? ReportStatus.APPROVED,
-      sageExportedAt: "sageExportedAt" in opts ? opts.sageExportedAt! : new Date("2031-05-01"),
+      exportedAt: "exportedAt" in opts ? opts.exportedAt! : new Date("2031-05-01"),
       paidAt: opts.paidAt ?? null,
       paidById: opts.paidById ?? null,
     },
@@ -58,7 +58,7 @@ describe("setReportPaid", () => {
 
   it("rejects marking a SUBMITTED (not yet approved) report paid with /not eligible|already/", async () => {
     const finance = await mkUser("finance-submitted", Role.FINANCE);
-    const { report } = await mkReport({ ownerTag: "owner-submitted", status: ReportStatus.SUBMITTED, sageExportedAt: null });
+    const { report } = await mkReport({ ownerTag: "owner-submitted", status: ReportStatus.SUBMITTED, exportedAt: null });
 
     await expect(setReportPaid(finance.id, report.id, true)).rejects.toThrow(/not eligible|already/);
 
@@ -68,7 +68,7 @@ describe("setReportPaid", () => {
 
   it("rejects marking an APPROVED but never-exported report paid with /not eligible|already/", async () => {
     const finance = await mkUser("finance-unexported", Role.FINANCE);
-    const { report } = await mkReport({ ownerTag: "owner-unexported", sageExportedAt: null });
+    const { report } = await mkReport({ ownerTag: "owner-unexported", exportedAt: null });
 
     await expect(setReportPaid(finance.id, report.id, true)).rejects.toThrow(/not eligible|already/);
 
@@ -130,7 +130,7 @@ describe("setReportPaid", () => {
         name: `paid-report-self-${Math.random()}`,
         ownerId: financeOwner.id,
         status: ReportStatus.APPROVED,
-        sageExportedAt: new Date("2031-05-01"),
+        exportedAt: new Date("2031-05-01"),
       },
     });
 
@@ -156,7 +156,7 @@ describe("setReportPaid", () => {
         name: `paid-report-self-unmark-${Math.random()}`,
         ownerId: financeOwner.id,
         status: ReportStatus.APPROVED,
-        sageExportedAt: new Date("2031-05-01"),
+        exportedAt: new Date("2031-05-01"),
         paidAt: new Date("2031-05-02"),
         paidById: otherFinance.id,
       },

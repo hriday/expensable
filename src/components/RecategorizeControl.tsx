@@ -14,7 +14,7 @@ export type RecategorizeCategory = { id: string; name: string };
  *
  * The Sage-reclass warning is shown two ways (Plan 11 Global Constraints — the warning
  * informs the decision, not just the aftermath): proactively, from `reportExported` (the
- * report's `sageExportedAt != null` state as of page render) — visible before/while the
+ * report's `exportedAt != null` state as of page render) — visible before/while the
  * viewer is choosing a category, whether or not they've changed anything yet — and it also
  * latches on from the PATCH response's `postExport` flag on a successful change (covers the
  * report becoming exported mid-session, after this control first rendered).

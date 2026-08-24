@@ -25,7 +25,7 @@ async function mkReport(opts: {
   ownerId: string;
   status?: ReportStatus;
   decidedAt?: Date | null;
-  sageExportedAt?: Date | null;
+  exportedAt?: Date | null;
   paidAt?: Date | null;
   paidById?: string | null;
 }) {
@@ -35,7 +35,7 @@ async function mkReport(opts: {
       ownerId: opts.ownerId,
       status: opts.status ?? ReportStatus.APPROVED,
       decidedAt: opts.decidedAt ?? null,
-      sageExportedAt: opts.sageExportedAt ?? null,
+      exportedAt: opts.exportedAt ?? null,
       paidAt: opts.paidAt ?? null,
       paidById: opts.paidById ?? null,
     },
@@ -103,7 +103,7 @@ describe("getPersonOverview", () => {
       ownerId: owner.id,
       status: ReportStatus.APPROVED,
       decidedAt: new Date("2031-06-01"),
-      sageExportedAt: new Date("2031-06-02"),
+      exportedAt: new Date("2031-06-02"),
       paidAt: new Date("2031-06-05"),
       paidById: finance.id,
     });
@@ -115,7 +115,7 @@ describe("getPersonOverview", () => {
       ownerId: owner.id,
       status: ReportStatus.APPROVED,
       decidedAt: new Date("2029-01-01"),
-      sageExportedAt: new Date("2029-01-02"),
+      exportedAt: new Date("2029-01-02"),
       paidAt: new Date("2029-01-05"),
       paidById: finance.id,
     });
@@ -151,7 +151,7 @@ describe("getPersonOverview", () => {
       paidByName: finance.displayName,
     });
     expect(result!.paid[0].paidAt).not.toBeNull();
-    expect(result!.paid[0].sageExportedAt).not.toBeNull();
+    expect(result!.paid[0].exportedAt).not.toBeNull();
 
     expect(result!.owedTotal).toBe("100.00");
 

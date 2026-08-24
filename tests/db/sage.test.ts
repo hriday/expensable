@@ -111,7 +111,7 @@ async function mkApprovedReport(opts: {
   reportName: string;
   decidedAt: Date;
   status?: ReportStatus;
-  sageExportedAt?: Date | null;
+  exportedAt?: Date | null;
   ownerDepartmentId?: string | null;
   receipts: Array<{
     merchant: string;
@@ -134,7 +134,7 @@ async function mkApprovedReport(opts: {
       ownerId: owner.id,
       status: opts.status ?? ReportStatus.APPROVED,
       decidedAt: opts.decidedAt,
-      sageExportedAt: opts.sageExportedAt ?? null,
+      exportedAt: opts.exportedAt ?? null,
     },
   });
   const defaultEnt = await defaultEntityId();
@@ -244,9 +244,9 @@ describe("buildSageExport", () => {
     expect(lines).toEqual([HEADER_LINE, row1, row2]);
 
     // stamped in the same transaction as the build
-    expect(reports.every((r) => r.sageExportedAt !== null)).toBe(true);
+    expect(reports.every((r) => r.exportedAt !== null)).toBe(true);
     const dbReport1 = await db.expenseReport.findUniqueOrThrow({ where: { id: report1.id } });
-    expect(dbReport1.sageExportedAt).not.toBeNull();
+    expect(dbReport1.exportedAt).not.toBeNull();
 
     const log1 = await db.auditLog.findFirst({ where: { targetId: report1.id, action: "report.sage_export" } });
     const log2 = await db.auditLog.findFirst({ where: { targetId: report2.id, action: "report.sage_export" } });
@@ -308,7 +308,7 @@ describe("buildSageExport", () => {
     expect(rowNoDept.split(",")[deptIdx]).toBe("");
   });
 
-  it("an inactive entity blocks export, naming the entity, without touching sageExportedAt", async () => {
+  it("an inactive entity blocks export, naming the entity, without touching exportedAt", async () => {
     const category = await mkCategory("inactiveent", "6300");
     const inactive = await mkEntity("blocker", false);
     const { report } = await mkApprovedReport({
@@ -322,7 +322,7 @@ describe("buildSageExport", () => {
     await expect(buildSageExport([report.id])).rejects.toThrow(new RegExp(inactive.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 
     const dbReport = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
-    expect(dbReport.sageExportedAt).toBeNull();
+    expect(dbReport.exportedAt).toBeNull();
   });
 
   it("rejects a non-approved report with /not approved/", async () => {
@@ -358,7 +358,7 @@ describe("buildSageExport", () => {
     );
 
     const dbReport = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
-    expect(dbReport.sageExportedAt).toBeNull();
+    expect(dbReport.exportedAt).toBeNull();
   });
 
   it("still exports fine when opts.actorId is a different (non-owner) user", async () => {
@@ -420,7 +420,7 @@ describe("buildSageExport", () => {
     expect((rejected[0] as PromiseRejectedResult).reason.message).toMatch(/already exported/);
 
     const final = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
-    expect(final.sageExportedAt).not.toBeNull();
+    expect(final.exportedAt).not.toBeNull();
 
     const audits = await db.auditLog.findMany({
       where: { targetType: "ExpenseReport", targetId: report.id, action: "report.sage_export" },
@@ -438,7 +438,7 @@ describe("buildSageExport", () => {
     });
 
     const first = await buildSageExport([report.id]);
-    const stampedAt = first.reports[0].sageExportedAt;
+    const stampedAt = first.reports[0].exportedAt;
     expect(stampedAt).not.toBeNull();
     const billNo = first.reports[0].sageBillNo;
     expect(billNo).toMatch(/^\d{8}-\d{3}-EXP$/);
@@ -453,7 +453,7 @@ describe("buildSageExport", () => {
     expect(second.reports[0].sageBillNo).toBe(billNo); // unchanged despite the template edit
 
     const dbReport = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
-    expect(dbReport.sageExportedAt?.getTime()).toBe(stampedAt!.getTime());
+    expect(dbReport.exportedAt?.getTime()).toBe(stampedAt!.getTime());
     expect(dbReport.sageBillNo).toBe(billNo);
 
     const reexportLog = await db.auditLog.findFirst({ where: { targetId: report.id, action: "report.sage_reexport" } });
@@ -534,7 +534,7 @@ describe("buildSageExport: BILL_NO (Plan 20)", () => {
         ownerId: owner.id,
         status: ReportStatus.APPROVED,
         decidedAt: new Date("2031-04-01"),
-        sageExportedAt: new Date("2031-04-01"), // already exported, pre-Plan-20 - no sageBillNo
+        exportedAt: new Date("2031-04-01"), // already exported, pre-Plan-20 - no sageBillNo
       },
     });
     await db.receipt.create({
@@ -813,9 +813,9 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   });
 
   // (f) A taxed line with NO configured taxable name blocks the WHOLE export, by name,
-  // pointing at where to fix it - and must not stamp sageExportedAt (the existing
+  // pointing at where to fix it - and must not stamp exportedAt (the existing
   // pre-write-validation transaction covers this the same way the entity/sage-code checks do).
-  it("(f) taxed line + sageTaxDetailTaxable UNSET: blocks with /sage tax detail/, sageExportedAt stays untouched", async () => {
+  it("(f) taxed line + sageTaxDetailTaxable UNSET: blocks with /sage tax detail/, exportedAt stays untouched", async () => {
     const category = await mkCategory("unset-taxable", "6000");
     const { report } = await mkApprovedReport({
       ownerName: "Unset Taxable Owner",
@@ -837,7 +837,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
     await expect(buildSageExport([report.id])).rejects.toThrow(/Admin.*Sage dimensions/);
 
     const dbReport = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
-    expect(dbReport.sageExportedAt).toBeNull();
+    expect(dbReport.exportedAt).toBeNull();
   });
 
   // (g) All-exempt exports never require the taxable name at all - matches a real-world
@@ -867,7 +867,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
     for (const line of lines.slice(1)) {
       expect(taxCols(line)).toMatchObject({ taxLineNo: "1", taxAmount: "0.00", taxDetail: "GST Exempt Purchase" });
     }
-    expect(reports.every((r) => r.sageExportedAt !== null)).toBe(true);
+    expect(reports.every((r) => r.exportedAt !== null)).toBe(true);
   });
 
   // A configured (non-default) exempt name is honored - the "GST Exempt Purchase" default
@@ -978,8 +978,8 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   // amount (a bad manual entry - tax amount is only validated as a number, no upper bound
   // tying it to the total) must block the WHOLE export rather than silently exporting a
   // negative AMOUNT to Sage - same atomic, no-partial-write contract as every other
-  // pre-write check (sageExportedAt must stay untouched).
-  it("tax exceeding the receipt's CAD total blocks the whole export with /tax exceeds/, naming the receipt, sageExportedAt untouched", async () => {
+  // pre-write check (exportedAt must stay untouched).
+  it("tax exceeding the receipt's CAD total blocks the whole export with /tax exceeds/, naming the receipt, exportedAt untouched", async () => {
     const admin = await mkUser("admin-negative", Role.ADMIN);
     await setSetting(admin.id, "sageTaxDetailTaxable", "Whatever Taxable");
     const category = await mkCategory("negative-amount", "6000");
@@ -1003,7 +1003,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
     await expect(buildSageExport([report.id])).rejects.toThrow(/Overtaxed Merchant/);
 
     const dbReport = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
-    expect(dbReport.sageExportedAt).toBeNull();
+    expect(dbReport.exportedAt).toBeNull();
   });
 
   // A tax total EQUAL to the receipt's CAD total (net = 0.00) is legitimate, not blocked -

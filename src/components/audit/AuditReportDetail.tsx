@@ -57,7 +57,7 @@ export function AuditReportDetailView({ report }: { report: AuditReportDetail })
         </div>
         <div>
           <p className="text-xs uppercase text-ink-3">Sage exported</p>
-          <p className="text-ink-1">{fmtDateTime(report.sageExportedAt)}</p>
+          <p className="text-ink-1">{fmtDateTime(report.exportedAt)}</p>
         </div>
         <div>
           <p className="text-xs uppercase text-ink-3">Total (CAD)</p>

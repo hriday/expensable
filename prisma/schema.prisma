@@ -237,7 +237,9 @@ model ExpenseReport {
   submittedAt       DateTime?
   decidedAt         DateTime?
   approverComment   String?
-  sageExportedAt    DateTime?
+  // When the report was exported to the active accounting target (e.g. Sage). Null until
+  // first export.
+  exportedAt        DateTime?
   // Plan 20 (user: "in the sage export, the bill number needs to be changed"; REVISED
   // mid-flight: finance-customizable template). Sequencing state is stored STRUCTURALLY —
   // sageBillDate (the UTC YYYYMMDD of assignment) + sageBillSeq (that day's sequence,

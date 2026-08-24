@@ -20,7 +20,7 @@ export type AuditReportRow = {
   receiptCount: number;
   decidedAt: string;
   approverName: string | null;
-  sageExportedAt: string | null;
+  exportedAt: string | null;
   paidAt: string | null;
   paidByName: string | null;
 };
@@ -40,7 +40,7 @@ const AUDIT_REPORT_SELECT = {
   name: true,
   status: true,
   decidedAt: true,
-  sageExportedAt: true,
+  exportedAt: true,
   paidAt: true,
   owner: { select: { displayName: true, email: true } },
   paidBy: { select: { displayName: true } },
@@ -92,7 +92,7 @@ function toRow(report: AuditReportRaw, approverName: string | null): AuditReport
     // falls inside the requested year, so it can never be null here.
     decidedAt: report.decidedAt!.toISOString(),
     approverName,
-    sageExportedAt: report.sageExportedAt ? report.sageExportedAt.toISOString() : null,
+    exportedAt: report.exportedAt ? report.exportedAt.toISOString() : null,
     paidAt: report.paidAt ? report.paidAt.toISOString() : null,
     paidByName: report.paidBy?.displayName ?? null,
   };
@@ -214,7 +214,7 @@ export type AuditReportDetail = {
   submittedAt: string | null;
   decidedAt: string | null;
   approverComment: string | null;
-  sageExportedAt: string | null;
+  exportedAt: string | null;
   paidAt: string | null;
   paidByName: string | null;
   totalCad: string;
@@ -250,7 +250,7 @@ export async function getAuditReportDetail(reportId: string): Promise<AuditRepor
       submittedAt: true,
       decidedAt: true,
       approverComment: true,
-      sageExportedAt: true,
+      exportedAt: true,
       paidAt: true,
       owner: { select: { displayName: true, email: true } },
       paidBy: { select: { displayName: true } },
@@ -304,7 +304,7 @@ export async function getAuditReportDetail(reportId: string): Promise<AuditRepor
     submittedAt: report.submittedAt ? report.submittedAt.toISOString() : null,
     decidedAt: report.decidedAt ? report.decidedAt.toISOString() : null,
     approverComment: report.approverComment,
-    sageExportedAt: report.sageExportedAt ? report.sageExportedAt.toISOString() : null,
+    exportedAt: report.exportedAt ? report.exportedAt.toISOString() : null,
     paidAt: report.paidAt ? report.paidAt.toISOString() : null,
     paidByName: report.paidBy?.displayName ?? null,
     totalCad: reportTotalCad(report).toFixed(2),

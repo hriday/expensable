@@ -47,7 +47,7 @@ async function mkReport(opts: {
   ownerId: string;
   status?: ReportStatus;
   decidedAt?: Date | null;
-  sageExportedAt?: Date | null;
+  exportedAt?: Date | null;
   paidAt?: Date | null;
   paidById?: string | null;
 }) {
@@ -57,7 +57,7 @@ async function mkReport(opts: {
       ownerId: opts.ownerId,
       status: opts.status ?? ReportStatus.APPROVED,
       decidedAt: opts.decidedAt ?? null,
-      sageExportedAt: opts.sageExportedAt ?? null,
+      exportedAt: opts.exportedAt ?? null,
       paidAt: opts.paidAt ?? null,
       paidById: opts.paidById ?? null,
     },
@@ -179,14 +179,14 @@ describe("getAuditYear", () => {
     expect(row.approverName).toBe("Automatic (policy)");
   });
 
-  it("carries paidAt/paidByName/sageExportedAt through", async () => {
+  it("carries paidAt/paidByName/exportedAt through", async () => {
     const owner = await mkUser("owner-paid");
     const payer = await mkUser("payer", { role: Role.FINANCE });
     const report = await mkReport({
       ownerId: owner.id,
       status: ReportStatus.APPROVED,
       decidedAt: new Date("2034-02-01T00:00:00Z"),
-      sageExportedAt: new Date("2034-02-02T00:00:00Z"),
+      exportedAt: new Date("2034-02-02T00:00:00Z"),
       paidAt: new Date("2034-02-05T00:00:00Z"),
       paidById: payer.id,
     });
@@ -196,7 +196,7 @@ describe("getAuditYear", () => {
     const row = result.reports.find((r) => r.id === report.id)!;
     expect(row.paidByName).toBe(payer.displayName);
     expect(row.paidAt).not.toBeNull();
-    expect(row.sageExportedAt).not.toBeNull();
+    expect(row.exportedAt).not.toBeNull();
   });
 });
 

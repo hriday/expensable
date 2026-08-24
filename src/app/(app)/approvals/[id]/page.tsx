@@ -90,7 +90,7 @@ export default async function ApprovalDetailPage({ params }: { params: Promise<{
   const categories = canRecategorize
     ? await db.category.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } })
     : [];
-  const reportExported = report.sageExportedAt != null;
+  const reportExported = report.exportedAt != null;
 
   const total = report.receipts.reduce((sum, r) => sum + Number(r.homeAmount ?? r.total ?? 0), 0);
 

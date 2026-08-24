@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 
-type Row = { id: string; name: string; description: string; sageCode: string | null; active: boolean };
+type Row = { id: string; name: string; description: string; glCode: string | null; active: boolean };
 
 export function CategoryAdmin({ initialCategories }: { initialCategories: Row[] }) {
   const [categories, setCategories] = useState(initialCategories);
@@ -10,7 +10,7 @@ export function CategoryAdmin({ initialCategories }: { initialCategories: Row[] 
   const [newDescription, setNewDescription] = useState("");
   const [newSageCode, setNewSageCode] = useState("");
 
-  async function patch(id: string, body: { name?: string; description?: string; sageCode?: string | null; active?: boolean }) {
+  async function patch(id: string, body: { name?: string; description?: string; glCode?: string | null; active?: boolean }) {
     setError(null);
     const res = await fetch(`/api/admin/categories/${id}`, {
       method: "PATCH",
@@ -30,7 +30,7 @@ export function CategoryAdmin({ initialCategories }: { initialCategories: Row[] 
     const res = await fetch("/api/admin/categories", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: newName, description: newDescription, sageCode: newSageCode || undefined }),
+      body: JSON.stringify({ name: newName, description: newDescription, glCode: newSageCode || undefined }),
     });
     const data = await res.json().catch(() => null);
     if (!res.ok || data === null) {
@@ -87,10 +87,10 @@ export function CategoryAdmin({ initialCategories }: { initialCategories: Row[] 
               </td>
               <td className="p-3">
                 <input
-                  defaultValue={c.sageCode ?? ""}
+                  defaultValue={c.glCode ?? ""}
                   onBlur={(e) => {
                     const value = e.target.value.trim();
-                    if (value !== (c.sageCode ?? "")) patch(c.id, { sageCode: value || null });
+                    if (value !== (c.glCode ?? "")) patch(c.id, { glCode: value || null });
                   }}
                   className="w-24 rounded border border-line bg-card p-1 text-ink-1"
                 />

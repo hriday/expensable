@@ -16,7 +16,12 @@ const strOrEmpty = z.string().default("");
 // Shared category element shape — reused standalone by importCategories (categories-only CSV
 // import path) so that path validates with the exact same rules as the categories section of
 // a full config bundle, without duplicating the shape.
-const categoryElementSchema = z.object({ name: z.string().min(1), description: z.string(), sageCode: z.string().nullable(), active: z.boolean() });
+// Accepts a legacy `sageCode` key as a fallback for `glCode` on import (back-compat for an
+// older config bundle exported before the sageCode -> glCode rename) via .transform below;
+// export always emits `glCode` only (see exportConfig).
+const categoryElementSchema = z
+  .object({ name: z.string().min(1), description: z.string(), glCode: z.string().nullable().optional(), sageCode: z.string().nullable().optional(), active: z.boolean() })
+  .transform(({ sageCode, ...rest }) => ({ ...rest, glCode: rest.glCode ?? sageCode ?? null }));
 export const configBundleSchema = z.object({
   schemaVersion: z.literal(CONFIG_SCHEMA_VERSION),
   general:  z.object({ homeCurrency: strOrEmpty, qcRegistered: strOrEmpty }),
@@ -44,7 +49,7 @@ export async function exportConfig(): Promise<ConfigBundle> {
     rules: section(SETTING_MAP.rules), branding: section(SETTING_MAP.branding),
     entities: entities.map((e) => ({ code: e.code, name: e.name, isDefault: e.isDefault, active: e.active })),
     departments: departments.map((d) => ({ code: d.code, name: d.name, active: d.active })),
-    categories: categories.map((c) => ({ name: c.name, description: c.description, sageCode: c.sageCode, active: c.active })),
+    categories: categories.map((c) => ({ name: c.name, description: c.description, glCode: c.glCode, active: c.active })),
   });
 }
 
@@ -118,8 +123,8 @@ export async function importConfig(
     for (const c of b.categories) {
       await tx.category.upsert({
         where: { name: c.name },
-        create: { name: c.name, description: c.description, sageCode: c.sageCode, active: c.active },
-        update: { description: c.description, sageCode: c.sageCode, active: c.active },
+        create: { name: c.name, description: c.description, glCode: c.glCode, active: c.active },
+        update: { description: c.description, glCode: c.glCode, active: c.active },
       });
     }
     for (const s of settingWrites) await setSettingTx(tx, actorId, s.key, s.value);
@@ -155,8 +160,8 @@ export async function importCategories(
     for (const c of rows) {
       await tx.category.upsert({
         where: { name: c.name },
-        create: { name: c.name, description: c.description, sageCode: c.sageCode, active: c.active },
-        update: { description: c.description, sageCode: c.sageCode, active: c.active },
+        create: { name: c.name, description: c.description, glCode: c.glCode, active: c.active },
+        update: { description: c.description, glCode: c.glCode, active: c.active },
       });
     }
     await tx.auditLog.create({

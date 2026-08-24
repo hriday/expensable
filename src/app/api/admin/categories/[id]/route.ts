@@ -6,7 +6,7 @@ import { requireRoleOr403, parseJsonBody, mutationError, assertSameOrigin } from
 const patchSchema = z.object({
   name: z.string().trim().min(1).optional(),
   description: z.string().trim().min(1).optional(),
-  sageCode: z.string().trim().min(1).nullable().optional(),
+  glCode: z.string().trim().min(1).nullable().optional(),
   active: z.boolean().optional(),
 });
 

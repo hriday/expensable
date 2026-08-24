@@ -6,7 +6,7 @@ export default async function AdminCategoriesPage() {
   await requireRole("FINANCE", "ADMIN");
   const categories = await db.category.findMany({
     orderBy: { name: "asc" },
-    select: { id: true, name: true, description: true, sageCode: true, active: true },
+    select: { id: true, name: true, description: true, glCode: true, active: true },
   });
   return (
     <div>

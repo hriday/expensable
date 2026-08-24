@@ -82,9 +82,9 @@ async function mkUser(tag: string, role: Role = Role.EMPLOYEE, departmentId?: st
   });
 }
 
-async function mkCategory(tag: string, sageCode: string | null) {
+async function mkCategory(tag: string, glCode: string | null) {
   return db.category.create({
-    data: { name: `sage-cat-${tag}-${Date.now()}-${Math.random()}`, description: tag, sageCode },
+    data: { name: `sage-cat-${tag}-${Date.now()}-${Math.random()}`, description: tag, glCode },
   });
 }
 
@@ -390,7 +390,7 @@ describe("buildSageExport", () => {
     await expect(buildSageExport([report.id])).rejects.toThrow(/already exported/);
   });
 
-  it("rejects receipts whose category lacks a sageCode, listing category + merchant offenders", async () => {
+  it("rejects receipts whose category lacks a glCode, listing category + merchant offenders", async () => {
     const uncoded = await mkCategory("uncoded", null);
     const { report } = await mkApprovedReport({
       ownerName: "Erin",

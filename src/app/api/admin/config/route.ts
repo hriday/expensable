@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   if (format === "csv") {
     const categories = await db.category.findMany({ orderBy: { name: "asc" } });
     const csv = categoriesToCsv(
-      categories.map((c) => ({ name: c.name, description: c.description, sageCode: c.sageCode, active: c.active }))
+      categories.map((c) => ({ name: c.name, description: c.description, glCode: c.glCode, active: c.active }))
     );
     await db.auditLog.create({
       data: { actorId: actor.id, action: "config.exported", targetType: "Config", targetId: "config", detail: { format: "csv", categories: categories.length } },

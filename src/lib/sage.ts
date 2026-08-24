@@ -223,7 +223,7 @@ function emptyRow(): Record<string, string> {
  *                           disbursement. Only checked when opts.actorId is set (a system/
  *                           script call with no actor has no self to check against).
  *  - /already exported/   - one or more reports already have sageExportedAt set (!reexport)
- *  - /missing sage code/  - one or more receipts' category has no sageCode
+ *  - /missing sage code/  - one or more receipts' category has no glCode
  *  - /inactive entity/    - one or more receipts' entity is inactive or has no code (named)
  *  - /tax exceeds/        - one or more receipts' tax total exceeds the receipt's CAD amount
  *                           (would export a negative net AMOUNT; a data-entry error to fix)
@@ -294,7 +294,7 @@ async function buildSageExportOnce(
     const codeOffenders = new Set<string>();
     for (const report of found) {
       for (const receipt of report.receipts) {
-        const code = receipt.category?.sageCode?.trim();
+        const code = receipt.category?.glCode?.trim();
         if (!code) {
           const categoryName = receipt.category?.name ?? "Uncategorized";
           const merchant = receipt.merchant ?? "Unknown merchant";
@@ -414,7 +414,7 @@ async function buildSageExportOnce(
         row.CURRENCY = "CAD";
         row.LINE_NO = String(lineNo);
         row.MEMO = receipt.reason ?? "";
-        row.ACCT_NO = receipt.category!.sageCode!.trim();
+        row.ACCT_NO = receipt.category!.glCode!.trim();
         row.ACCT_LABEL = receipt.category!.name;
         row.LOCATION_ID = receipt.entity.code;
         row.DEPT_ID = receipt.owner.department?.code ?? "";

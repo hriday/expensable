@@ -14,7 +14,7 @@ export async function GET() {
 const createSchema = z.object({
   name: z.string().trim().min(1),
   description: z.string().trim().min(1),
-  sageCode: z.string().trim().min(1).optional(),
+  glCode: z.string().trim().min(1).optional(),
 });
 
 export async function POST(req: NextRequest) {

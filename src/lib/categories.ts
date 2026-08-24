@@ -3,13 +3,13 @@ import { db } from "@/lib/db";
 
 export async function createCategory(
   actorId: string,
-  data: { name: string; description: string; sageCode?: string }
+  data: { name: string; description: string; glCode?: string }
 ): Promise<Category> {
   const existing = await db.category.findUnique({ where: { name: data.name } });
   if (existing) throw new Error("a category with that name already exists");
   return db.$transaction(async (tx) => {
     const category = await tx.category.create({
-      data: { name: data.name, description: data.description, sageCode: data.sageCode ?? null },
+      data: { name: data.name, description: data.description, glCode: data.glCode ?? null },
     });
     await tx.auditLog.create({
       data: { actorId, action: "category.create", targetType: "Category", targetId: category.id, detail: data },
@@ -21,7 +21,7 @@ export async function createCategory(
 export type CategoryPatch = {
   name?: string;
   description?: string;
-  sageCode?: string | null;
+  glCode?: string | null;
   active?: boolean;
 };
 
@@ -37,7 +37,7 @@ export async function updateCategory(actorId: string, id: string, patch: Categor
   const data: Prisma.CategoryUpdateInput = {};
   if (patch.name !== undefined) data.name = patch.name;
   if (patch.description !== undefined) data.description = patch.description;
-  if (patch.sageCode !== undefined) data.sageCode = patch.sageCode;
+  if (patch.glCode !== undefined) data.glCode = patch.glCode;
   if (patch.active !== undefined) data.active = patch.active;
   const [updated] = await db.$transaction([
     db.category.update({ where: { id }, data }),

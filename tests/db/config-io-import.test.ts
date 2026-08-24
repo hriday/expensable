@@ -27,7 +27,7 @@ describe("importConfig", () => {
     await db.department.create({ data: { code: deptCode, name: `RT Dept ${deptCode}`, active: true } });
 
     const categoryName = `RT Category ${uniqueCode("CAT")}`;
-    await db.category.create({ data: { name: categoryName, description: "round-trip test category", sageCode: "SAGE-RT", active: true } });
+    await db.category.create({ data: { name: categoryName, description: "round-trip test category", glCode: "SAGE-RT", active: true } });
 
     // homeCurrency is a global, non-clearable singleton key — set it so the bundle captures a
     // real (non-"") value for at least one setting.
@@ -46,7 +46,7 @@ describe("importConfig", () => {
     // exercises the upsert-restore path, not a no-op.
     await db.entity.update({ where: { code: entityCode }, data: { name: "WIPED", active: false } });
     await db.department.update({ where: { code: deptCode }, data: { name: "WIPED", active: false } });
-    await db.category.update({ where: { name: categoryName }, data: { description: "WIPED", sageCode: null, active: false } });
+    await db.category.update({ where: { name: categoryName }, data: { description: "WIPED", glCode: null, active: false } });
     await db.appSetting.update({ where: { key: "homeCurrency" }, data: { value: "ZZZ" } });
 
     const result = await importConfig(admin.id, before);

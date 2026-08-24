@@ -27,7 +27,7 @@ describe("exportConfig", () => {
     const department = await db.department.create({ data: { code: deptCode, name: `Export Dept ${deptCode}`, active: true } });
 
     const categoryName = `Export Category ${uniqueCode("CAT")}`;
-    const category = await db.category.create({ data: { name: categoryName, description: "used by config-io export test", sageCode: "SAGE-1", active: true } });
+    const category = await db.category.create({ data: { name: categoryName, description: "used by config-io export test", glCode: "SAGE-1", active: true } });
 
     await setSetting(admin.id, "homeCurrency", "USD");
     await setSetting(admin.id, "escalationDays", "5");
@@ -46,6 +46,6 @@ describe("exportConfig", () => {
     expect(exportedDept).toEqual({ code: department.code, name: department.name, active: true });
 
     const exportedCategory = bundle.categories.find((c) => c.name === category.name);
-    expect(exportedCategory).toEqual({ name: category.name, description: category.description, sageCode: "SAGE-1", active: true });
+    expect(exportedCategory).toEqual({ name: category.name, description: category.description, glCode: "SAGE-1", active: true });
   });
 });

@@ -69,19 +69,19 @@ describe("category admin CRUD", () => {
   it("creates a category and audits it", async () => {
     const admin = await mkUser("catc1");
     const name = `Travel-${Date.now()}-${Math.random()}`;
-    const category = await createCategory(admin.id, { name, description: "Travel expenses", sageCode: "TRV" });
+    const category = await createCategory(admin.id, { name, description: "Travel expenses", glCode: "TRV" });
     expect(category.name).toBe(name);
-    expect(category.sageCode).toBe("TRV");
+    expect(category.glCode).toBe("TRV");
     expect(category.active).toBe(true);
     const log = await db.auditLog.findFirst({ where: { targetId: category.id, action: "category.create" } });
     expect(log?.actorId).toBe(admin.id);
   });
 
-  it("creates a category without a sageCode", async () => {
+  it("creates a category without a glCode", async () => {
     const admin = await mkUser("catc2");
     const name = `Meals-${Date.now()}-${Math.random()}`;
     const category = await createCategory(admin.id, { name, description: "Meals" });
-    expect(category.sageCode).toBeNull();
+    expect(category.glCode).toBeNull();
   });
 
   it("rejects a duplicate category name", async () => {
@@ -95,9 +95,9 @@ describe("category admin CRUD", () => {
     const admin = await mkUser("catu1");
     const name = `Office-${Date.now()}-${Math.random()}`;
     const category = await createCategory(admin.id, { name, description: "Office supplies" });
-    const updated = await updateCategory(admin.id, category.id, { description: "Office supplies & equipment", sageCode: "OFF" });
+    const updated = await updateCategory(admin.id, category.id, { description: "Office supplies & equipment", glCode: "OFF" });
     expect(updated.description).toBe("Office supplies & equipment");
-    expect(updated.sageCode).toBe("OFF");
+    expect(updated.glCode).toBe("OFF");
     const log = await db.auditLog.findFirst({ where: { targetId: category.id, action: "category.update" } });
     expect(log?.actorId).toBe(admin.id);
   });

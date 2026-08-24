@@ -29,7 +29,7 @@ async function mkUser(tag: string) {
 }
 
 async function mkCategory(tag: string) {
-  return db.category.create({ data: { name: `fsl-cat-${tag}-${Date.now()}-${Math.random()}`, description: tag, sageCode: "6000" } });
+  return db.category.create({ data: { name: `fsl-cat-${tag}-${Date.now()}-${Math.random()}`, description: tag, glCode: "6000" } });
 }
 
 async function mkEntity(tag: string) {

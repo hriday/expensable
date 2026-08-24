@@ -67,7 +67,7 @@ describe("GET /api/admin/config", () => {
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="categories.csv"');
     const text = await res.text();
-    expect(text.split("\n")[0].trim()).toBe("name,description,sageCode,active");
+    expect(text.split("\n")[0].trim()).toBe("name,description,glCode,active");
   });
 });
 
@@ -143,7 +143,7 @@ describe("POST /api/admin/config", () => {
     const settingsAuditCountBefore = await db.auditLog.count({ where: { action: "settings.update" } });
 
     const name = `CSV-Cat-${Date.now()}-${Math.random()}`;
-    const csv = `name,description,sageCode,active\n${name},CSV import test,SAGECSV,true\n`;
+    const csv = `name,description,glCode,active\n${name},CSV import test,SAGECSV,true\n`;
 
     const res = await POST(postReq("/api/admin/config?format=csv", csv, "text/csv"));
     expect(res.status).toBe(200);
@@ -152,7 +152,7 @@ describe("POST /api/admin/config", () => {
     expect(body.imported).toEqual({ categories: 1 });
 
     const category = await db.category.findUnique({ where: { name } });
-    expect(category?.sageCode).toBe("SAGECSV");
+    expect(category?.glCode).toBe("SAGECSV");
     expect(category?.active).toBe(true);
 
     // Proof of no-churn: settings and entities are byte-for-byte unchanged, and no

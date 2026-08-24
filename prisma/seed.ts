@@ -79,12 +79,12 @@ export async function seedDemoData(prisma: PrismaClient = db) {
 
   const mealsCategory = await prisma.category.upsert({
     where: { name: "Meals" },
-    create: { name: "Meals", description: "Meals and entertainment", sageCode: null },
+    create: { name: "Meals", description: "Meals and entertainment", glCode: null },
     update: {},
   });
   const travelCategory = await prisma.category.upsert({
     where: { name: "Travel" },
-    create: { name: "Travel", description: "Flights, hotels, transport", sageCode: null },
+    create: { name: "Travel", description: "Flights, hotels, transport", glCode: null },
     update: {},
   });
   const defaultEntity = await prisma.entity.findFirstOrThrow({ where: { isDefault: true } });

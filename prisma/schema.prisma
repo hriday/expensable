@@ -293,7 +293,7 @@ model Category {
   id                String            @id @default(cuid())
   name              String            @unique
   description       String // fed to Claude for auto-assignment
-  sageCode          String?
+  glCode            String? // GL/account code used by the accounting export
   active            Boolean           @default(true)
   receiptsSuggested Receipt[]         @relation("Suggested")
   receiptsFinal     Receipt[]         @relation("Final")

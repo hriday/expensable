@@ -62,3 +62,6 @@ SECURITY-REVIEW-*.md
 # SDD / agent scratch
 .superpowers/
 .playwright-mcp/
+
+# Internal SDD planning docs (specs/plans) — kept local, never published
+docs/superpowers/

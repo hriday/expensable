@@ -1,0 +1,52 @@
+# Render Blueprint (https://render.com/docs/blueprint-spec) for expensable's
+# no-Redis deploy shape: one `web` service (Node) + one managed Postgres
+# database, no Redis instance and no separate worker service. QUEUE_DRIVER=auto
+# with no REDIS_URL resolves the job queue to the Postgres driver, and
+# WORKER_MODE=embedded (the default -- set explicitly here for clarity) runs
+# the queue in the same process as the web server.
+#
+# See docs/deploy/paas.md for the full walkthrough, including the `sync:
+# false` variable below that you must fill in by hand after the first deploy
+# (Render doesn't know the service's public URL until it exists).
+services:
+  - type: web
+    name: expensable
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --legacy-peer-deps && npm run build && npx prisma migrate deploy
+    startCommand: npm start
+    envVars:
+      - key: QUEUE_DRIVER
+        value: auto
+      - key: WORKER_MODE
+        value: embedded
+      # Auth.js needs this to trust Render's TLS-terminating proxy in front
+      # of the service (see docs/architecture.md's AUTH_TRUST_HOST note).
+      - key: AUTH_TRUST_HOST
+        value: "true"
+      # generateValue produces a random base64-encoded 256-bit (32-byte)
+      # value -- exactly what src/lib/env.ts requires for AUTH_SECRET (>= 32
+      # chars, not the literal "changeme") and for APP_ENCRYPTION_KEY (must
+      # base64-decode to exactly 32 bytes). POSTGRES_PASSWORD only needs to
+      # be a non-empty, non-placeholder value in production to satisfy that
+      # same boot check -- Render's managed Postgres doesn't use it (fromDatabase
+      # below supplies the real DATABASE_URL), so any generated value works.
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: APP_ENCRYPTION_KEY
+        generateValue: true
+      - key: POSTGRES_PASSWORD
+        generateValue: true
+      # Fill in after the first deploy: your assigned onrender.com URL (or
+      # custom domain). Required in production for Auth.js callback URLs,
+      # email links, and the CSRF origin check.
+      - key: APP_URL
+        value: ""
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: expensable-db
+          property: connectionString
+databases:
+  - name: expensable-db
+    plan: basic-256mb

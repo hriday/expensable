@@ -1,0 +1,40 @@
+# Fly.io app config (https://fly.io/docs/reference/configuration/) for
+# expensable's no-Redis deploy shape: one web app (built from the repo's own
+# Dockerfile -- the empty [build] section below means "build the Dockerfile
+# in the app's root") + a separately-created Fly Postgres cluster, no Redis.
+#
+# `release_command` runs Prisma migrations as a one-off release step before
+# each new deploy's machines start (the Dockerfile's own entrypoint also runs
+# `prisma migrate deploy` on every boot -- see docker/entrypoint-web.sh --
+# so this is a belt-and-suspenders no-op on the version that ships, but it
+# gives Fly the chance to abort the deploy on a failed migration instead of
+# crash-looping the new machines).
+#
+# DATABASE_URL, AUTH_SECRET, APP_ENCRYPTION_KEY, and POSTGRES_PASSWORD are
+# secrets -- set them with `fly secrets set`, never in this file (it's
+# committed to the repo and readable via `fly config show`). See
+# docs/deploy/paas.md for the exact commands, including `fly postgres
+# create` / `fly postgres attach`.
+app = "expensable"
+primary_region = "yyz"
+
+[build]
+
+[deploy]
+  release_command = "npx prisma migrate deploy"
+
+[env]
+  QUEUE_DRIVER = "auto"
+  WORKER_MODE = "embedded"
+  # Auth.js needs this to trust the Fly Proxy's forwarded Host/Proto headers.
+  AUTH_TRUST_HOST = "true"
+  # Fly's default app hostname. If you attach a custom domain, update this
+  # (and redeploy) to match -- it must equal the app's real public URL for
+  # Auth.js callbacks and the CSRF origin check.
+  APP_URL = "https://expensable.fly.dev"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "off"
+  min_machines_running = 1

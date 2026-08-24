@@ -92,3 +92,27 @@ lists the action and what you should see.
   ```
   Expected: readable `pg_dump` SQL output (e.g. `-- PostgreSQL database
   dump` header lines), not an error.
+
+- [ ] **14. No-Redis boot.** With `REDIS_URL` unset and `QUEUE_DRIVER=auto`
+  (the default — see [bare-metal.md](./bare-metal.md#4-single-process-vs-a-separate-worker)
+  and [paas.md](./paas.md), the two deploy paths this exercises), run
+  `npm start`. Expected:
+  - The process boots cleanly — no Redis/`ioredis` connection errors in
+    the log (there's nothing to connect to; `resolvedQueueDriver()` in
+    `src/lib/queue/index.ts` resolves to `"postgres"` because
+    `REDIS_URL` is unset, and `WORKER_MODE=embedded` starts the queue
+    in-process — see `src/instrumentation.ts`).
+  - `/login` serves.
+  - Upload a receipt. Expected: it enqueues and scans — a row briefly
+    appears in the `Job` table (`queue = 'scan-receipt'`) and then
+    disappears (the Postgres driver `DELETE`s a job on successful
+    completion — see `PgDriver.runOnce` in `src/lib/queue/pg-driver.ts`),
+    and the scanned fields (vendor/amount/date/category) show up on the
+    receipt same as with the Redis driver:
+    ```sql
+    SELECT * FROM "Job" ORDER BY "createdAt" DESC LIMIT 5;
+    ```
+  - Approve or decline a submitted report. Expected: the report-decision
+    email job (`queue = 'send-email'`) runs the same way — briefly
+    visible in `Job`, then gone — and the submitter's status email
+    arrives.

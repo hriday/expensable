@@ -1,5 +1,15 @@
 import { AppSetting, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { EXPORT_TARGET_IDS, ExportTargetId, DEFAULT_EXPORT_TARGET } from "@/lib/export/targets";
+
+// Re-exported for backward compatibility: every existing importer of these from
+// "@/lib/settings" (adapters aside — see src/lib/export/targets.ts's own comment) keeps
+// working unchanged. EXPORT_TARGET_IDS/ExportTargetId/DEFAULT_EXPORT_TARGET now live in
+// targets.ts, which is db-free (no @/lib/db import) — this module still imports Prisma/db
+// for everything else it does, so adapter modules that need only the target-id shape should
+// import it from "@/lib/export/targets" directly rather than through here.
+export { EXPORT_TARGET_IDS, DEFAULT_EXPORT_TARGET };
+export type { ExportTargetId };
 
 // Allow-listed AppSetting keys. Anything not in this list is rejected by
 // setSetting — AppSetting is a free-form key/value store and we don't want
@@ -41,16 +51,6 @@ export const SETTINGS_KEYS = [
 ] as const;
 export type SettingKey = (typeof SETTINGS_KEYS)[number];
 export type Settings = Record<SettingKey, string | null>;
-
-// Every accounting-export target this app knows how to plug in. Only "sage-intacct" has an
-// adapter today (src/lib/sage.ts) - the other four are reserved ids so activeExportTarget/
-// exportConfig's shape (and the migration that seeds them) doesn't need to change again when
-// a second adapter is added. Exported (alongside ExportTargetId) so later tasks - the adapter
-// registry, the rebuilt export settings UI, the data migration's own test - share one
-// definition instead of re-deriving the set.
-export const EXPORT_TARGET_IDS = ["sage-intacct", "quickbooks", "xero", "netsuite", "custom-csv"] as const;
-export type ExportTargetId = (typeof EXPORT_TARGET_IDS)[number];
-const DEFAULT_EXPORT_TARGET: ExportTargetId = "sage-intacct";
 
 // Accepts an optional Prisma client so callers running inside a db.$transaction (e.g.
 // submitReport's auto-approve check) can pass `tx` and read the setting within the same

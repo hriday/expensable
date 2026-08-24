@@ -43,9 +43,12 @@ function row(overrides: Partial<ExportRow> = {}): ExportRow {
 // buildGenericCsv always CRLF-terminates every line (including the last), so a plain
 // `.split("\r\n")` leaves a trailing "" element - drop it. Deliberately NOT `.trim()`, which
 // would also (incorrectly) swallow a legitimately EMPTY last content line, e.g. a single row
-// whose only column value is "".
+// whose only column value is "". Also strips the leading UTF-8 BOM (see the dedicated "BOM"
+// describe block below for a test that asserts the BOM is actually there) so every other
+// test's line-content assertions don't have to know about it.
 function splitLines(csv: string): string[] {
-  const parts = csv.split("\r\n");
+  const withoutBom = csv.startsWith("﻿") ? csv.slice(1) : csv;
+  const parts = withoutBom.split("\r\n");
   if (parts[parts.length - 1] === "") parts.pop();
   return parts;
 }
@@ -100,10 +103,10 @@ describe("buildGenericCsv: includeHeader", () => {
 });
 
 describe("buildGenericCsv: per-report grouping", () => {
-  it("sums cadAmount/taxCad/reclaimableCad/amount across a report's receipts into one row", () => {
+  it("sums cadAmount/taxCad/reclaimableCad across a report's receipts, and sums amount + carries currency when every receipt shares one currency", () => {
     const rows = [
-      row({ merchant: "First", amount: 10, cadAmount: 10, taxCad: 1, reclaimableCad: 1 }),
-      row({ merchant: "Second", amount: 20, cadAmount: 20, taxCad: 2, reclaimableCad: 2 }),
+      row({ merchant: "First", amount: 10, currency: "USD", cadAmount: 10, taxCad: 1, reclaimableCad: 1 }),
+      row({ merchant: "Second", amount: 20, currency: "USD", cadAmount: 20, taxCad: 2, reclaimableCad: 2 }),
     ];
     const csv = buildGenericCsv(
       rows,
@@ -112,6 +115,7 @@ describe("buildGenericCsv: per-report grouping", () => {
         columns: [
           { field: "report", header: "Report" },
           { field: "amount", header: "Amount" },
+          { field: "currency", header: "Currency" },
           { field: "cadAmount", header: "CAD" },
           { field: "taxCad", header: "Tax" },
           { field: "reclaimableCad", header: "Reclaimable" },
@@ -120,7 +124,36 @@ describe("buildGenericCsv: per-report grouping", () => {
     );
     const lines = splitLines(csv);
     expect(lines).toHaveLength(2); // header + 1 collapsed row
-    expect(lines[1]).toBe("Report One,30.00,30.00,3.00,3.00");
+    expect(lines[1]).toBe("Report One,30.00,USD,30.00,3.00,3.00");
+  });
+
+  // Finding 1 (HIGH, review): the old behavior summed the raw original-currency `amount`
+  // across a report's receipts regardless of what currency each was in, and labeled the sum
+  // with whichever currency the FIRST receipt happened to have — so 100 USD + 50 EUR shipped
+  // to QuickBooks/Xero/NetSuite as "150 USD", a meaningless number. This test fails against
+  // that old behavior (it would see amount="150.00" and currency="USD" instead of blanks).
+  it("blanks amount and currency (but still sums the CAD-normalized cadAmount) when a report's receipts mix currencies", () => {
+    const rows = [
+      row({ merchant: "First", amount: 100, currency: "USD", cadAmount: 135, taxCad: 5, reclaimableCad: 5 }),
+      row({ merchant: "Second", amount: 50, currency: "EUR", cadAmount: 72, taxCad: 3, reclaimableCad: 3 }),
+    ];
+    const csv = buildGenericCsv(
+      rows,
+      baseConfig({
+        grouping: "per-report",
+        columns: [
+          { field: "report", header: "Report" },
+          { field: "amount", header: "Amount" },
+          { field: "currency", header: "Currency" },
+          { field: "cadAmount", header: "CAD" },
+          { field: "taxCad", header: "Tax" },
+          { field: "reclaimableCad", header: "Reclaimable" },
+        ],
+      })
+    );
+    const lines = splitLines(csv);
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toBe("Report One,,,207.00,8.00,8.00");
   });
 
   it("takes the first receipt's value for per-receipt fields like merchant/glCode (documented rule)", () => {
@@ -256,6 +289,21 @@ describe("buildGenericCsv: CSV escaping", () => {
   it("quotes a value containing a newline", () => {
     const csv = buildGenericCsv([row({ merchant: "line1\nline2" })], baseConfig());
     expect(splitLines(csv)[1]).toBe('"line1\nline2",10.00');
+  });
+});
+
+describe("buildGenericCsv: UTF-8 BOM", () => {
+  it("prepends the same UTF-8 BOM as src/lib/csv.ts's toCsv, so Excel renders non-ASCII correctly", () => {
+    const csv = buildGenericCsv([row()], baseConfig());
+    expect(csv.startsWith("﻿")).toBe(true);
+    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    // BOM is a prefix on the whole string, not its own CRLF line.
+    expect(csv.slice(1)).toBe(`Vendor,Amount\r\nAcme Co,10.00\r\n`);
+  });
+
+  it("does not add a BOM to a genuinely empty export (no header, no rows)", () => {
+    const csv = buildGenericCsv([], baseConfig({ includeHeader: false }));
+    expect(csv).toBe("");
   });
 });
 

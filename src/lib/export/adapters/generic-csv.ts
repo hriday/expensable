@@ -86,7 +86,11 @@ export const FIELD_CATALOG: Record<FieldId, (row: ExportRow, cfg: GenericCsvConf
   merchant: (row) => str(row.merchant),
   glCode: (row) => str(row.glCode),
   category: (row) => str(row.category),
-  amount: (row, cfg) => formatNumber(row.amount, cfg.decimalPlaces),
+  // NaN is the sentinel groupPerReport uses for "this per-report row mixes currencies, the
+  // original-currency amount is meaningless" — render blank, not "NaN". amount stays typed
+  // `number` (ExportRow has no room for a string here), so NaN is the only in-band way to
+  // carry "no valid value" through without widening the shared row type.
+  amount: (row, cfg) => (Number.isNaN(row.amount) ? "" : formatNumber(row.amount, cfg.decimalPlaces)),
   currency: (row) => row.currency,
   cadAmount: (row, cfg) => formatNumber(row.cadAmount, cfg.decimalPlaces),
   taxCad: (row, cfg) => formatNumber(row.taxCad, cfg.decimalPlaces),
@@ -111,8 +115,17 @@ const FIELD_IDS = new Set<string>(Object.keys(FIELD_CATALOG));
 
 // Collapses every report's receipts into a single row when grouping === "per-report".
 // Documented rule (brief calls out the ambiguity - this is the chosen, simplest option):
-//  - The four money fields (amount, cadAmount, taxCad, reclaimableCad) are SUMMED across the
-//    report's receipts.
+//  - cadAmount/taxCad/reclaimableCad are SUMMED across the report's receipts — these are
+//    already CAD-normalized (loadExportRows), so adding them is always meaningful regardless
+//    of what currency each underlying receipt was purchased in.
+//  - The original-currency `amount` is NOT safe to sum across receipts unless every receipt
+//    in the report shares the same non-null `currency` — 100 USD + 50 EUR is not "150" of
+//    anything. So: if every receipt's currency matches, `amount` = sum of amounts and
+//    `currency` = that shared currency (still correct/useful for the common single-currency
+//    report). Otherwise both `amount` and `currency` are blanked ("") rather than shipping a
+//    meaningless cross-currency total — the CAD fields remain the correct total to use.
+//    (amount stays typed `number`; NaN is the in-band sentinel FIELD_CATALOG.amount checks
+//    for and renders as "" — see there.)
 //  - Every other field (including per-receipt fields like merchant/glCode/category/date, and
 //    report-level fields like report/reportTotalCad/billNo/exportedAt, which are already
 //    identical across every receipt of one report) takes the FIRST receipt's value, where
@@ -131,9 +144,11 @@ function groupPerReport(rows: ExportRow[]): ExportRow[] {
   return order.map((reportId) => {
     const receipts = byReport.get(reportId)!;
     const first = receipts[0];
+    const sameCurrency = receipts.every((r) => r.currency && r.currency === first.currency);
     return {
       ...first,
-      amount: receipts.reduce((sum, r) => sum + r.amount, 0),
+      amount: sameCurrency ? receipts.reduce((sum, r) => sum + r.amount, 0) : NaN,
+      currency: sameCurrency ? first.currency : "",
       cadAmount: receipts.reduce((sum, r) => sum + r.cadAmount, 0),
       taxCad: receipts.reduce((sum, r) => sum + r.taxCad, 0),
       reclaimableCad: receipts.reduce((sum, r) => sum + r.reclaimableCad, 0),
@@ -175,7 +190,9 @@ export function buildGenericCsv(rows: ExportRow[], cfg: GenericCsvConfig): strin
     );
   }
   if (lines.length === 0) return "";
-  return lines.map((line) => `${line}\r\n`).join("");
+  // Same UTF-8 BOM convention as src/lib/csv.ts's toCsv, so Excel opens generic-csv output
+  // (merchant names etc. may contain non-ASCII) without mangling the encoding.
+  return "﻿" + lines.map((line) => `${line}\r\n`).join("");
 }
 
 // ---- filename -----------------------------------------------------------------------------

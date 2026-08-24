@@ -514,9 +514,13 @@ phone number to a user.
 **AppSetting.** A free-form, allow-listed key/value store (QC-registration
 toggle, brand color overrides, approval-rule values, `activeExportTarget` +
 `exportConfig` for the accounting-export adapter model — see
-[`docs/accounting-export.md`](./accounting-export.md); the legacy
-`sageLocationId`/`sageDeptId` keys remain readable but are superseded by
-the per-receipt Entity / per-user Department dimensions above).
+[`docs/accounting-export.md`](./accounting-export.md)). The legacy
+`sageLocationId`/`sageDeptId` keys are gone — the
+`settings_export_config` migration folded their values into
+`exportConfig["sage-intacct"].locationId`/`.deptId` (reserved/inert
+fields, not currently used for export — see the per-receipt Entity /
+per-user Department dimensions above) and deleted the old rows; they're
+absent from `SETTINGS_KEYS` in `src/lib/settings.ts`.
 
 **ArchiveBundle.** One immutable, versioned row per `(year, version)`
 yearly audit-package build; regenerating a year inserts the next version
@@ -798,6 +802,6 @@ browser's own print command.
 | No reverse-proxy container in the stack; TLS is operator-provided | A bundled TLS proxy (e.g. Caddy) in the compose stack | Decision 2026-07-30 (spec and Plan 6): "the stack serves plain HTTP on a local bind; the operator runs their own TLS-terminating reverse proxy in front. No Caddy." Keeps the shipped stack out of certificate management; operators already run a proxy in front of everything else. |
 | Mailbox polling (O365 Graph) as the default email intake | Open inbound SMTP (port 25, MX record); third-party inbound webhooks (Mailgun/Postmark) | Decision (user, 2026-07-31): "exposing inbound port 25 is judged too risky; email-in moves to polling a dedicated O365 shared mailbox." Third-party webhooks were considered and rejected earlier (2026-07-30) "for white-label self-containment." Polling needs no MX change, no open inbound port, and no sender-DKIM prerequisite; the SMTP receiver stays in the codebase as a documented non-default fallback for future non-O365 clients. |
 | Archive-and-keep: immutable yearly bundles, live DB retains all history | Purging/expiring old data out of the live database | Spec: "The live DB keeps all history (volumes are small; bounded windows protect queries)... Regeneration creates a new versioned bundle, never mutates an existing one." Retention guidance keeps bundles at least 6 years (the CRA books-and-records horizon). |
-| Full-`node_modules` Docker image, not Next.js standalone output | Next.js `output: "standalone"` build | Plan 6 (`docs/superpowers/plans/2026-07-30-06-deployment.md`): "Standalone output is deliberately avoided: the worker needs `tsx` + full `node_modules` + `src/`, and one image must serve both modes." One image has to run both `next start` and `tsx src/worker.ts`. |
+| Full-`node_modules` Docker image, not Next.js standalone output | Next.js `output: "standalone"` build | "Standalone output is deliberately avoided: the worker needs `tsx` + full `node_modules` + `src/`, and one image must serve both modes." One image has to run both `next start` and `tsx src/worker.ts`. |
 | Application-layer AES-256-GCM field encryption for banking numbers | Not explicitly weighed against Postgres-native encryption (e.g. `pgcrypto`) in the recorded design docs | Spec (2026-07-30): banking numbers "are AES-256-GCM encrypted at the application layer (`APP_ENCRYPTION_KEY` env, decrypt only in authorized views)." Ciphertext at rest holds even if raw DB access is compromised without the app's key, and it adds no Postgres extension dependency to the deployable image. |
 | Calendar-year audit boundary (YTD default, per-calendar-year archive bundles, auditor picks a year) | Not explicitly weighed against a rolling window in the recorded design docs | Spec: bounded finance reporting windows default to "YTD (calendar year)"; the AUDITOR section has auditors "pick a calendar year"; archive bundles are built one per calendar year. Aligns with the CRA books-and-records retention horizon cited in the archive-and-keep decision above. |

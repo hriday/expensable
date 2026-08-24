@@ -327,11 +327,15 @@ never a notification recipient. Audit actions: `user.alt_email_added`,
 `detail.byAdmin: true`).
 
 **AppSetting.** Free-form key/value store (`key` PK, `value` string).
-Known keys in use: `qcRegistered`, `sageLocationId`, `sageDeptId`,
+Known keys in use (`SETTINGS_KEYS`, `src/lib/settings.ts`): `qcRegistered`,
 `homeCurrency`, `activeExportTarget`, `exportConfig` (the accounting-export
 adapter model's settings — see
 [`docs/accounting-export.md`](./accounting-export.md)),
-`brandPrimary`/`brandPrimaryForeground`/`brandAccent`/`brandSurface`.
+`brandPrimary`/`brandPrimaryForeground`/`brandAccent`/`brandSurface`. The
+legacy `sageLocationId`/`sageDeptId` keys no longer exist — the
+`settings_export_config` migration folded their values into
+`exportConfig["sage-intacct"].locationId`/`.deptId` and deleted the old
+rows.
 
 **ArchiveBundle.** **Immutable, app-managed** yearly audit-package
 metadata. Key columns: `year`, `version` (unique together — regenerating

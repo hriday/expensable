@@ -107,6 +107,12 @@ async function flushRateLimitKeys(): Promise<void> {
 }
 
 export default async function setup() {
+  // The db suite exercises the app on the Redis/BullMQ queue driver (its long-standing
+  // assumption — several tests spin up a real BullMQ Worker). Pin REDIS_URL so
+  // resolvedQueueDriver() selects "redis" (auto → redis when REDIS_URL is set). The Postgres
+  // driver has its own dedicated tests (pg-driver*/recovery/scheduler/embedded-worker).
+  process.env.REDIS_URL ??= "redis://localhost:6380";
+
   // M9 (CSRF / origin check, Plan 23 batch 7): assertSameOrigin (src/lib/api-route.ts) derives
   // the app's own origin from APP_URL (falling back to AUTH_URL) and rejects any mutating
   // request whose Origin header doesn't match. Fix it deterministically here so every db test

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterAll } from "vitest";
 import { NextRequest } from "next/server";
 import { PrismaClient, Role } from "@prisma/client";
-import { exportConfig, type ConfigBundle } from "@/lib/config-io";
+import { exportConfig, CONFIG_SCHEMA_VERSION, type ConfigBundle } from "@/lib/config-io";
 
 vi.mock("@/auth", () => ({ auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
 
@@ -45,7 +45,7 @@ describe("GET /api/admin/config", () => {
     const res = await GET(getReq("/api/admin/config"));
     expect(res.status).toBe(200);
     const body = (await res.json()) as ConfigBundle;
-    expect(body.schemaVersion).toBe(1);
+    expect(body.schemaVersion).toBe(CONFIG_SCHEMA_VERSION);
     expect(Array.isArray(body.entities)).toBe(true);
     expect(Array.isArray(body.departments)).toBe(true);
     expect(Array.isArray(body.categories)).toBe(true);
@@ -159,7 +159,7 @@ describe("POST /api/admin/config", () => {
     // settings.update audit row was created by this import.
     const after = await exportConfig();
     expect(after.general).toEqual(before.general);
-    expect(after.sage).toEqual(before.sage);
+    expect(after.exportSettings).toEqual(before.exportSettings);
     expect(after.rules).toEqual(before.rules);
     expect(after.branding).toEqual(before.branding);
     const entityAfter = await db.entity.findUniqueOrThrow({ where: { id: entityBefore.id } });

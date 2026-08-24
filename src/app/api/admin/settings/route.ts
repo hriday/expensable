@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getSettings, setSetting } from "@/lib/settings";
+import { getSettings, setSetting, mergeExportConfigTarget } from "@/lib/settings";
 import { requireRoleOr403, parseJsonBody, mutationError, assertSameOrigin } from "@/lib/api-route";
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be a #rrggbb hex color");
@@ -15,9 +15,12 @@ const dualApproveThresholdCad = z.union([z.literal(""), z.string().trim().regex(
 // Plan 18 (Sage export tax columns): free-text Sage tax detail names — no fixed format
 // (unlike the regex-shaped keys above), just non-empty after trimming; setSetting is the
 // authority on the actual non-empty check (defense-in-depth, same precedent as the rest).
+// Spec E Task 3 (de-Sage-ify export settings): these three fields no longer map to their own
+// AppSetting keys — they're folded into exportConfig["sage-intacct"] (see the POST handler
+// below), a Task 3 stopgap for this route/form; deep field validation (the old bill-no-template
+// token/charset/length rules, the tax-detail non-empty rule) moves to the Sage adapter's own
+// config-schema validation in a later task, so only this shape-level check remains here.
 const sageTaxDetailName = z.string().trim().min(1);
-// Plan 20 (Sage BILL_NO template): same shape-only defense-in-depth as sageTaxDetailName —
-// setSetting is the authority on the actual token/charset/length validation.
 const sageBillNoTemplate = z.string().trim().min(1);
 
 export async function GET() {
@@ -73,14 +76,15 @@ export async function POST(req: NextRequest) {
     if (data.dualApproveThresholdCad !== undefined) {
       await setSetting(actor.id, "dualApproveThresholdCad", data.dualApproveThresholdCad);
     }
-    if (data.sageTaxDetailTaxable !== undefined) {
-      await setSetting(actor.id, "sageTaxDetailTaxable", data.sageTaxDetailTaxable);
-    }
-    if (data.sageTaxDetailExempt !== undefined) {
-      await setSetting(actor.id, "sageTaxDetailExempt", data.sageTaxDetailExempt);
-    }
-    if (data.sageBillNoTemplate !== undefined) {
-      await setSetting(actor.id, "sageBillNoTemplate", data.sageBillNoTemplate);
+    // Spec E Task 3: fold the three Sage-format fields into exportConfig["sage-intacct"]
+    // (one merged write/audit row) instead of three standalone sage* keys.
+    const sagePatch: Record<string, string> = {};
+    if (data.sageTaxDetailTaxable !== undefined) sagePatch.taxDetailTaxable = data.sageTaxDetailTaxable;
+    if (data.sageTaxDetailExempt !== undefined) sagePatch.taxDetailExempt = data.sageTaxDetailExempt;
+    if (data.sageBillNoTemplate !== undefined) sagePatch.billNoTemplate = data.sageBillNoTemplate;
+    if (Object.keys(sagePatch).length > 0) {
+      const current = await getSettings();
+      await setSetting(actor.id, "exportConfig", mergeExportConfigTarget(current, "sage-intacct", sagePatch));
     }
     const settings = await getSettings();
     return NextResponse.json({ settings });

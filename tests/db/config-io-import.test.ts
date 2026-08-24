@@ -67,20 +67,101 @@ describe("importConfig", () => {
     expect(restoredEntity.active).toBe(true);
   });
 
-  it("rejects a bundle whose sage.billNoTemplate lacks {SEQ}, applying nothing (no partial apply)", async () => {
+  // Spec E Task 3 (de-Sage-ify export settings): a config bundle exported BEFORE this task
+  // (schemaVersion 1, flat `sage: {...}` section, no `exportSettings`) must still import —
+  // migrateLegacyBundle (config-io.ts) upgrades it in memory before schema validation, folding
+  // the flat sage fields into exportSettings.exportConfig["sage-intacct"] and setting
+  // activeExportTarget to "sage-intacct" (the only target that existed pre-Task-3).
+  it("accepts a legacy (schemaVersion 1, flat `sage` section) bundle, folding it into exportConfig['sage-intacct']", async () => {
+    const admin = await mkUser("legacy1");
+    const before = await exportConfig();
+
+    const legacyBundle = {
+      schemaVersion: 1,
+      general: before.general,
+      sage: {
+        locationId: "LOC-9",
+        deptId: "DEPT-9",
+        taxDetailTaxable: "Taxable Legacy",
+        taxDetailExempt: "", // unset in the legacy bundle - must NOT survive into exportConfig
+        billNoTemplate: "{YYYYMMDD}-{SEQ}-LEGACY",
+      },
+      rules: before.rules,
+      branding: before.branding,
+      entities: before.entities,
+      departments: before.departments,
+      categories: before.categories,
+    };
+
+    const result = await importConfig(admin.id, legacyBundle);
+    expect(result.entities).toBe(before.entities.length);
+
+    const after = await exportConfig();
+    expect(after.exportSettings.activeExportTarget).toBe("sage-intacct");
+    const parsedConfig = JSON.parse(after.exportSettings.exportConfig);
+    expect(parsedConfig["sage-intacct"]).toEqual({
+      locationId: "LOC-9",
+      deptId: "DEPT-9",
+      taxDetailTaxable: "Taxable Legacy",
+      billNoTemplate: "{YYYYMMDD}-{SEQ}-LEGACY",
+    });
+
+    // exportConfig/activeExportTarget are global singleton rows (not scoped to this test's own
+    // randomly-named fixtures) - clean up so this test's value doesn't leak into a later test
+    // in this file, or another db test file, expecting the unset/default state.
+    await db.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget"] } } });
+  });
+
+  // An all-unset legacy `sage` section (every field "") must map to exportConfig: "" (unset),
+  // not a stringified empty object - matches exportConfig()'s own "" == unset convention, and
+  // means importConfig's settingWrites skip (see config-io.ts) still skips it correctly.
+  it("a legacy bundle with every sage field unset does not synthesize an empty exportConfig row", async () => {
+    // Same global-singleton-row reasoning as the previous test's cleanup - start from a known
+    // unset state so this test's own assertion (exportConfig stays "") isn't at the mercy of
+    // whatever another test left behind.
+    await db.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget"] } } });
+    const admin = await mkUser("legacy2");
+    const before = await exportConfig();
+
+    const legacyBundle = {
+      schemaVersion: 1,
+      general: before.general,
+      sage: { locationId: "", deptId: "", taxDetailTaxable: "", taxDetailExempt: "", billNoTemplate: "" },
+      rules: before.rules,
+      branding: before.branding,
+      entities: before.entities,
+      departments: before.departments,
+      categories: before.categories,
+    };
+
+    await importConfig(admin.id, legacyBundle);
+
+    const after = await exportConfig();
+    expect(after.exportSettings.activeExportTarget).toBe("sage-intacct");
+    expect(after.exportSettings.exportConfig).toBe("");
+
+    await db.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget"] } } });
+  });
+
+  // Spec E Task 3: the bundle's `sage.billNoTemplate` field (and its {SEQ}-required deep
+  // validation) is gone — exportConfig now only gets a shape-level check (parses as JSON, is
+  // an object, top-level keys are known export target ids; see settings.ts's setSettingTx).
+  // Deep per-target field validation moves to that target's adapter in a later task. This test
+  // now exercises THAT shape check instead, keeping the same "no partial apply" contract.
+  it("rejects a bundle whose exportConfig names an unknown export target, applying nothing (no partial apply)", async () => {
     const admin = await mkUser("rt2");
     const before = await exportConfig();
     expect(before.entities.length).toBeGreaterThan(0);
 
     // Diverge two values that importConfig writes BEFORE it reaches the failing
-    // sage.billNoTemplate write: an entity name (entities are upserted first) and
-    // general.homeCurrency (settings are written in SETTING_MAP order — general, then sage —
-    // so homeCurrency lands before billNoTemplate). Without this, the bad bundle would equal
-    // the current db state for every pre-failure write, so `after == before` would hold even
-    // against a hypothetical non-transactional implementation that applied everything up to
-    // the failure and just stopped — proving nothing about rollback. Diverging real,
-    // observable values and then asserting they were NOT applied is what actually proves the
-    // whole write rolled back.
+    // exportSettings.exportConfig write: an entity name (entities are upserted first) and
+    // general.homeCurrency (settings are written in SETTING_MAP order — general, then
+    // exportSettings — so homeCurrency lands before exportConfig). Without this, the bad
+    // bundle would equal the current db state for every pre-failure write, so `after == before`
+    // would hold even against a hypothetical non-transactional implementation that applied
+    // everything up to the failure and just stopped — proving nothing about rollback.
+    // Diverging real, observable values and then asserting they were NOT applied is what
+    // actually proves the whole write rolled back.
     const divergedEntity = before.entities[0];
     const divergedName = `${divergedEntity.name}-DIVERGED`;
     const divergedHomeCurrency = before.general.homeCurrency === "USD" ? "CAD" : "USD";
@@ -89,10 +170,10 @@ describe("importConfig", () => {
       ...before,
       general: { ...before.general, homeCurrency: divergedHomeCurrency },
       entities: before.entities.map((e) => (e.code === divergedEntity.code ? { ...e, name: divergedName } : e)),
-      sage: { ...before.sage, billNoTemplate: "NOSEQ-{YYYYMMDD}" },
+      exportSettings: { ...before.exportSettings, exportConfig: JSON.stringify({ "bogus-target": { foo: "bar" } }) },
     };
 
-    await expect(importConfig(admin.id, bad)).rejects.toThrow(/template/);
+    await expect(importConfig(admin.id, bad)).rejects.toThrow(/unknown export target/);
 
     const after = await exportConfig();
     expect(after).toEqual(before);

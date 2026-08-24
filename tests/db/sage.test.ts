@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { PrismaClient, ReceiptSource, ReportStatus, Role, TaxType } from "@prisma/client";
 import { buildSageExport } from "@/lib/sage";
 import { defaultEntityId } from "@/lib/dimensions";
-import { getSettings, setSetting } from "@/lib/settings";
+import { getSettings, setSetting, mergeExportConfigTarget, getExportConfigField } from "@/lib/settings";
 
 // Plan 20 (i): finance (non-admin) can set the BILL_NO template via /api/finance/rules -
 // same module-boundary mock convention as tests/db/finance-api.test.ts /
@@ -23,18 +23,25 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
-// Plan 18: sageTaxDetailTaxable/sageTaxDetailExempt are global AppSetting rows, not scoped
-// per test - reset to "unset" before every test so ordering never matters (a test earlier in
-// the file configuring one must not leak into a later test that expects the default/unset
-// behavior). Neither key is in CLEARABLE_KEYS (setSetting rejects "" for them outright), so
-// resetting means actually deleting the row, not writing an empty-string sentinel.
+// Plan 18/20, updated for Spec E Task 3: the taxable/exempt tax-detail names and the BILL_NO
+// template used to be their own global AppSetting rows (sageTaxDetailTaxable/
+// sageTaxDetailExempt/sageBillNoTemplate); they now live folded into the single `exportConfig`
+// row under the "sage-intacct" target id (see src/lib/sage.ts, getExportConfigField). Still not
+// scoped per test, so still reset before every test - now by deleting exportConfig (and
+// activeExportTarget, for the same reason) wholesale rather than three separate keys.
 beforeEach(async () => {
-  // Plan 20: sageBillNoTemplate joins the reset list - same global-AppSetting,
-  // not-per-test-isolated, not-in-CLEARABLE_KEYS reasoning as the two tax-detail keys.
-  await db.appSetting.deleteMany({
-    where: { key: { in: ["sageTaxDetailTaxable", "sageTaxDetailExempt", "sageBillNoTemplate"] } },
-  });
+  await db.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget"] } } });
 });
+
+// Spec E Task 3: writes {billNoTemplate, taxDetailTaxable, taxDetailExempt, locationId,
+// deptId} fields into exportConfig["sage-intacct"], merging with whatever's already there -
+// the direct replacement for this file's old setSetting(admin.id, "sageBillNoTemplate", ...) /
+// "sageTaxDetailTaxable" / "sageTaxDetailExempt" calls, which no longer exist as standalone
+// setting keys.
+async function setSageConfig(actorId: string, patch: Record<string, string>) {
+  const current = await getSettings();
+  await setSetting(actorId, "exportConfig", mergeExportConfigTarget(current, "sage-intacct", patch));
+}
 
 // The exact, complete first line of
 // `artifacts/Sage Intacct AP Expense Import FIle 20260709 DCB 1.csv` (BOM stripped) - kept
@@ -446,7 +453,7 @@ describe("buildSageExport", () => {
     // Changing the template between export and reexport must not affect the ALREADY-assigned
     // number - reexport reuses it verbatim (Plan 20 Global Constraints: immutability).
     const admin = await mkUser("reexport-template-admin", Role.ADMIN);
-    await setSetting(admin.id, "sageBillNoTemplate", "CHANGED-{YYYYMMDD}-{SEQ}");
+    await setSageConfig(admin.id, { billNoTemplate: "CHANGED-{YYYYMMDD}-{SEQ}" });
 
     const second = await buildSageExport([report.id], { reexport: true });
     expect(second.csv).toContain("42.00");
@@ -572,7 +579,7 @@ describe("buildSageExport: BILL_NO (Plan 20)", () => {
     expect(oldBillNo).toMatch(/-EXP$/);
 
     // Switch the template, then assign a NEW report.
-    await setSetting(admin.id, "sageBillNoTemplate", "EXP/{YYYYMMDD}/{SEQ}");
+    await setSageConfig(admin.id, { billNoTemplate: "EXP/{YYYYMMDD}/{SEQ}" });
     const { report: reportNew } = await mkApprovedReport({
       ownerName: "New Template", reportName: `New Template ${Math.random()}`, decidedAt: new Date("2031-05-06"),
       receipts: [{ merchant: "M2", reason: "x", total: "8.00", categoryId: category.id }],
@@ -622,43 +629,13 @@ describe("buildSageExport: BILL_NO (Plan 20)", () => {
   });
 });
 
-// Plan 20: setSetting validation for sageBillNoTemplate. (f) rejects a template without
-// {SEQ}, with unknown tokens, with illegal characters - all matching /template/.
-describe("setSetting validation for sageBillNoTemplate (Plan 20 (f))", () => {
-  it("rejects a template missing {SEQ}", async () => {
-    const admin = await mkUser("template-no-seq", Role.ADMIN);
-    await expect(setSetting(admin.id, "sageBillNoTemplate", "{YYYYMMDD}-EXP")).rejects.toThrow(/template/);
-  });
-
-  it("rejects a template with an unknown token", async () => {
-    const admin = await mkUser("template-unknown-token", Role.ADMIN);
-    await expect(setSetting(admin.id, "sageBillNoTemplate", "{YYYYMMDD}-{SEQ}-{BOGUS}")).rejects.toThrow(/template/);
-  });
-
-  it("rejects a template with illegal characters outside the tokens", async () => {
-    const admin = await mkUser("template-illegal-chars", Role.ADMIN);
-    await expect(setSetting(admin.id, "sageBillNoTemplate", "{YYYYMMDD}-{SEQ}#!")).rejects.toThrow(/template/);
-  });
-
-  it("rejects an empty template", async () => {
-    const admin = await mkUser("template-empty", Role.ADMIN);
-    await expect(setSetting(admin.id, "sageBillNoTemplate", "")).rejects.toThrow(/template/);
-    await expect(setSetting(admin.id, "sageBillNoTemplate", "   ")).rejects.toThrow(/template/);
-  });
-
-  it("rejects a template whose rendered length exceeds the max", async () => {
-    const admin = await mkUser("template-too-long", Role.ADMIN);
-    const long = "X".repeat(60) + "{SEQ}";
-    await expect(setSetting(admin.id, "sageBillNoTemplate", long)).rejects.toThrow(/template/);
-  });
-
-  it("accepts a valid custom template and trims it before storing", async () => {
-    const admin = await mkUser("template-valid", Role.ADMIN);
-    await setSetting(admin.id, "sageBillNoTemplate", "  EXP-{YYYYMMDD}-{SEQ}  ");
-    const stored = await db.appSetting.findUniqueOrThrow({ where: { key: "sageBillNoTemplate" } });
-    expect(stored.value).toBe("EXP-{YYYYMMDD}-{SEQ}");
-  });
-});
+// Plan 20's setSetting-level deep validation for sageBillNoTemplate (rejects a template
+// missing {SEQ}, with an unknown token, with illegal characters, empty, or too long) is
+// REMOVED as of Spec E Task 3: sageBillNoTemplate is no longer its own setting key, and
+// exportConfig (its replacement's container) only gets outer-shape validation at this layer
+// (see settings.ts's setSettingTx) - deep per-field validation of a target's config moves to
+// that target's adapter (Task 5/6), which re-creates this exact rule set. See
+// tests/unit/settings.test.ts for the outer-shape validation that DOES still live here.
 
 // Plan 18 (user: "in the export there's no tax? That's the issue"): AMOUNT switches to NET
 // (tip stays in), every line gets one TAX_LINE_NO/TAX_AMOUNT/TAX_DETAILID trio, and the two
@@ -704,7 +681,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   // (b) GST 4.99 on CAD 104.74 -> net AMOUNT 99.75, TAX_AMOUNT 4.99, the configured taxable name.
   it("(b) GST 4.99 on CAD 104.74: AMOUNT 99.75 (net), TAX_AMOUNT 4.99, TAX_DETAILID = configured taxable name", async () => {
     const admin = await mkUser("admin-b", Role.ADMIN);
-    await setSetting(admin.id, "sageTaxDetailTaxable", "GST Taxable Purchase");
+    await setSageConfig(admin.id, { taxDetailTaxable: "GST Taxable Purchase" });
     const category = await mkCategory("gst-basic", "6000");
     const { report } = await mkApprovedReport({
       ownerName: "GST Owner",
@@ -730,7 +707,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   // The tip is not tax and stays IN the net amount (only the tax total is subtracted).
   it("(c) tipped receipt: total 125.68 (tip 20.94 included), GST 4.99 -> AMOUNT 120.69 (net keeps the tip)", async () => {
     const admin = await mkUser("admin-c", Role.ADMIN);
-    await setSetting(admin.id, "sageTaxDetailTaxable", "GST Taxable Purchase");
+    await setSageConfig(admin.id, { taxDetailTaxable: "GST Taxable Purchase" });
     const category = await mkCategory("tipped", "6000");
     const { report } = await mkApprovedReport({
       ownerName: "Tipped Owner",
@@ -756,7 +733,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   // two separate lines - matches a real-world Sage import's format (one tax trio per receipt line).
   it("(d) BC GST 5.00 + PST 7.00 on 112.00: AMOUNT 100.00 (net), ONE tax line, TAX_AMOUNT 12.00 (summed)", async () => {
     const admin = await mkUser("admin-d", Role.ADMIN);
-    await setSetting(admin.id, "sageTaxDetailTaxable", "GST/PST Taxable Purchase");
+    await setSageConfig(admin.id, { taxDetailTaxable: "GST/PST Taxable Purchase" });
     const category = await mkCategory("bc-two-tax", "6000");
     const { report } = await mkApprovedReport({
       ownerName: "BC Owner",
@@ -787,7 +764,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   // receiptTaxCadTotal/taxCadAmount's existing homeAmount-preferred convention.
   it("(e) USD receipt with tax homeAmounts: CAD tax used for TAX_AMOUNT, CAD homeAmount used for AMOUNT", async () => {
     const admin = await mkUser("admin-e", Role.ADMIN);
-    await setSetting(admin.id, "sageTaxDetailTaxable", "US Sales Tax Taxable Purchase");
+    await setSageConfig(admin.id, { taxDetailTaxable: "US Sales Tax Taxable Purchase" });
     const category = await mkCategory("usd-tax", "6000");
     const { report } = await mkApprovedReport({
       ownerName: "USD Owner",
@@ -874,7 +851,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   // only applies when sageTaxDetailExempt is genuinely unset.
   it("a configured sageTaxDetailExempt overrides the default exempt name", async () => {
     const admin = await mkUser("admin-exempt-override", Role.ADMIN);
-    await setSetting(admin.id, "sageTaxDetailExempt", "Custom Exempt Detail");
+    await setSageConfig(admin.id, { taxDetailExempt: "Custom Exempt Detail" });
     const category = await mkCategory("custom-exempt", "6000");
     const { report } = await mkApprovedReport({
       ownerName: "Custom Exempt Owner",
@@ -892,7 +869,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   // taxable-required rule and the per-line TAX_DETAILID choice are independent per line).
   it("a report with one taxed and one exempt receipt: each line gets its own correct trio", async () => {
     const admin = await mkUser("admin-mixed", Role.ADMIN);
-    await setSetting(admin.id, "sageTaxDetailTaxable", "Mixed Taxable Purchase");
+    await setSageConfig(admin.id, { taxDetailTaxable: "Mixed Taxable Purchase" });
     const category = await mkCategory("mixed", "6000");
     const { report } = await mkApprovedReport({
       ownerName: "Mixed Owner",
@@ -920,7 +897,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   // (non-reclaimable-only) default behavior when called with no opts.
   it("TAX_AMOUNT sums every tax row regardless of reclaimable status", async () => {
     const admin = await mkUser("admin-reclaim", Role.ADMIN);
-    await setSetting(admin.id, "sageTaxDetailTaxable", "Reclaim Test Taxable");
+    await setSageConfig(admin.id, { taxDetailTaxable: "Reclaim Test Taxable" });
     const category = await mkCategory("reclaim-irrelevant", "6000");
     const { report } = await mkApprovedReport({
       ownerName: "Reclaim Owner",
@@ -951,7 +928,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   // (10/1.05x0.05 = 0.48 inferred GST, subtotal 9.52).
   it("an inferred:true GST row counts exactly like a printed one: AMOUNT 9.52, TAX_AMOUNT 0.48, taxable detail name", async () => {
     const admin = await mkUser("admin-inferred", Role.ADMIN);
-    await setSetting(admin.id, "sageTaxDetailTaxable", "Inferred Taxable Purchase");
+    await setSageConfig(admin.id, { taxDetailTaxable: "Inferred Taxable Purchase" });
     const category = await mkCategory("inferred-tax", "6000");
     const { report } = await mkApprovedReport({
       ownerName: "Inferred Owner",
@@ -981,7 +958,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   // pre-write check (exportedAt must stay untouched).
   it("tax exceeding the receipt's CAD total blocks the whole export with /tax exceeds/, naming the receipt, exportedAt untouched", async () => {
     const admin = await mkUser("admin-negative", Role.ADMIN);
-    await setSetting(admin.id, "sageTaxDetailTaxable", "Whatever Taxable");
+    await setSageConfig(admin.id, { taxDetailTaxable: "Whatever Taxable" });
     const category = await mkCategory("negative-amount", "6000");
     const { report } = await mkApprovedReport({
       ownerName: "Negative Owner",
@@ -1010,7 +987,7 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
   // only strictly GREATER than the total (which would go negative) is an error.
   it("tax exactly equal to the receipt's CAD total is allowed (net AMOUNT 0.00, not blocked)", async () => {
     const admin = await mkUser("admin-zero-net", Role.ADMIN);
-    await setSetting(admin.id, "sageTaxDetailTaxable", "Zero Net Taxable");
+    await setSageConfig(admin.id, { taxDetailTaxable: "Zero Net Taxable" });
     const category = await mkCategory("zero-net", "6000");
     const { report } = await mkApprovedReport({
       ownerName: "Zero Net Owner",
@@ -1026,22 +1003,11 @@ describe("buildSageExport: tax columns (Plan 18)", () => {
     expect(taxCols(lines[1])).toEqual({ amount: "0.00", taxLineNo: "1", taxAmount: "10.00", taxDetail: "Zero Net Taxable" });
   });
 
-  describe("setSetting validation for sageTaxDetailTaxable/sageTaxDetailExempt", () => {
-    it("rejects an empty or whitespace-only value for either key (no clear-sentinel here - unset means the row is simply absent)", async () => {
-      const admin = await mkUser("admin-validation", Role.ADMIN);
-      await expect(setSetting(admin.id, "sageTaxDetailTaxable", "")).rejects.toThrow(/invalid/);
-      await expect(setSetting(admin.id, "sageTaxDetailTaxable", "   ")).rejects.toThrow(/invalid/);
-      await expect(setSetting(admin.id, "sageTaxDetailExempt", "")).rejects.toThrow(/invalid/);
-      await expect(setSetting(admin.id, "sageTaxDetailExempt", "   ")).rejects.toThrow(/invalid/);
-    });
-
-    it("accepts a valid value and trims it before storing", async () => {
-      const admin = await mkUser("admin-validation-trim", Role.ADMIN);
-      await setSetting(admin.id, "sageTaxDetailTaxable", "  GST Taxable Purchase  ");
-      const stored = await db.appSetting.findUniqueOrThrow({ where: { key: "sageTaxDetailTaxable" } });
-      expect(stored.value).toBe("GST Taxable Purchase");
-    });
-  });
+  // Plan 18's setSetting-level deep validation for sageTaxDetailTaxable/sageTaxDetailExempt
+  // (rejects empty/whitespace-only, trims before storing) is REMOVED as of Spec E Task 3 for
+  // the same reason as the sageBillNoTemplate validation block above: neither is its own
+  // setting key anymore, and exportConfig only gets outer-shape validation at this layer -
+  // deep per-field validation moves to the Sage adapter (Task 5/6).
 });
 
 // Plan 20 (i): finance (non-admin) can set the BILL_NO template (and the tax-detail names)
@@ -1062,8 +1028,9 @@ describe("POST /api/finance/rules: Plan 20 sage keys (i)", () => {
     const res = await financeRulesPOST(financeReq({ sageBillNoTemplate: "EXP-{YYYYMMDD}-{SEQ}" }));
     expect(res.status).toBe(200);
 
+    // Spec E Task 3: folded into exportConfig["sage-intacct"].billNoTemplate, not its own row.
     const settings = await getSettings();
-    expect(settings.sageBillNoTemplate).toBe("EXP-{YYYYMMDD}-{SEQ}");
+    expect(getExportConfigField(settings, "sage-intacct", "billNoTemplate")).toBe("EXP-{YYYYMMDD}-{SEQ}");
 
     // Cleanup: this test's own FINANCE-role user (see tests/db/me-summary.test.ts's Plan 19
     // report for why - another test file elsewhere does a blanket
@@ -1083,8 +1050,8 @@ describe("POST /api/finance/rules: Plan 20 sage keys (i)", () => {
     expect(res.status).toBe(200);
 
     const settings = await getSettings();
-    expect(settings.sageTaxDetailTaxable).toBe("Finance Taxable");
-    expect(settings.sageTaxDetailExempt).toBe("Finance Exempt");
+    expect(getExportConfigField(settings, "sage-intacct", "taxDetailTaxable")).toBe("Finance Taxable");
+    expect(getExportConfigField(settings, "sage-intacct", "taxDetailExempt")).toBe("Finance Exempt");
 
     await db.user.delete({ where: { id: finance.id } });
   });
@@ -1097,14 +1064,21 @@ describe("POST /api/finance/rules: Plan 20 sage keys (i)", () => {
     expect(res.status).toBe(403);
   });
 
-  it("rejects an invalid template (missing {SEQ}) with 400, matching /template/", async () => {
+  // Spec E Task 3: sageBillNoTemplate's deep validation (must contain {SEQ}, charset/length
+  // limits) is no longer enforced at this layer - exportConfig only gets outer-shape
+  // validation now (parses as JSON, is an object, top-level keys are known export target ids;
+  // see settings.ts's setSettingTx). Deep per-field validation of a target's config moves to
+  // that target's adapter (Task 5/6, which re-creates this exact rule). This test now documents
+  // that a missing-{SEQ} template is accepted at this layer (200), not rejected.
+  it("accepts a template missing {SEQ} at this layer (deep field validation moves to the Sage adapter in a later task)", async () => {
     const finance = await mkUser("finance-rules-invalid-template", Role.FINANCE);
     mockedAuth.mockResolvedValue({ user: { id: finance.id, role: Role.FINANCE } } as never);
 
     const res = await financeRulesPOST(financeReq({ sageBillNoTemplate: "{YYYYMMDD}-EXP" }));
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error).toMatch(/template/);
+    expect(res.status).toBe(200);
+
+    const settings = await getSettings();
+    expect(getExportConfigField(settings, "sage-intacct", "billNoTemplate")).toBe("{YYYYMMDD}-EXP");
 
     await db.user.delete({ where: { id: finance.id } });
   });

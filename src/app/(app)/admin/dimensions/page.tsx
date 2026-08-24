@@ -1,6 +1,6 @@
 import { requireRole } from "@/lib/authz";
 import { listEntities, listDepartments } from "@/lib/dimensions";
-import { getSettings } from "@/lib/settings";
+import { getSettings, getExportConfigField } from "@/lib/settings";
 import { DimensionsAdmin } from "@/components/DimensionsAdmin";
 import { SageExportSettingsCard } from "@/components/SageExportSettingsCard";
 
@@ -16,9 +16,9 @@ export default async function AdminDimensionsPage() {
       />
       <div className="mt-8">
         <SageExportSettingsCard
-          initialTaxable={settings.sageTaxDetailTaxable}
-          initialExempt={settings.sageTaxDetailExempt}
-          initialBillNoTemplate={settings.sageBillNoTemplate}
+          initialTaxable={getExportConfigField(settings, "sage-intacct", "taxDetailTaxable")}
+          initialExempt={getExportConfigField(settings, "sage-intacct", "taxDetailExempt")}
+          initialBillNoTemplate={getExportConfigField(settings, "sage-intacct", "billNoTemplate")}
         />
       </div>
     </div>

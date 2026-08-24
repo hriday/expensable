@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { setSetting } from "@/lib/settings";
+import { getSettings, setSetting, mergeExportConfigTarget } from "@/lib/settings";
 import { requireRoleOr403, parseJsonBody, mutationError, assertSameOrigin } from "@/lib/api-route";
 
 // Plan 12 (configurable approval rules): originally this route also accepted
@@ -16,6 +16,12 @@ import { requireRoleOr403, parseJsonBody, mutationError, assertSameOrigin } from
 // unparseable here (.strict() rejects them as unknown keys, same as it always rejected any
 // non-rule key). Only the Sage-format keys — which don't touch approval/payment gating —
 // remain FINANCE-customizable through this dedicated route.
+//
+// Spec E Task 3 (de-Sage-ify export settings): these three no longer map to their own
+// AppSetting keys — the POST handler below folds them into exportConfig["sage-intacct"]
+// instead. Deep field validation (bill-no-template token/charset/length, tax-detail
+// non-empty) moves to the Sage adapter's own config-schema validation in a later task; only
+// this shape-level check remains here for now.
 const sageTaxDetailName = z.string().trim().min(1);
 const sageBillNoTemplate = z.string().trim().min(1);
 
@@ -37,14 +43,13 @@ export async function POST(req: NextRequest) {
   if (data instanceof NextResponse) return data;
 
   try {
-    if (data.sageTaxDetailTaxable !== undefined) {
-      await setSetting(actor.id, "sageTaxDetailTaxable", data.sageTaxDetailTaxable);
-    }
-    if (data.sageTaxDetailExempt !== undefined) {
-      await setSetting(actor.id, "sageTaxDetailExempt", data.sageTaxDetailExempt);
-    }
-    if (data.sageBillNoTemplate !== undefined) {
-      await setSetting(actor.id, "sageBillNoTemplate", data.sageBillNoTemplate);
+    const sagePatch: Record<string, string> = {};
+    if (data.sageTaxDetailTaxable !== undefined) sagePatch.taxDetailTaxable = data.sageTaxDetailTaxable;
+    if (data.sageTaxDetailExempt !== undefined) sagePatch.taxDetailExempt = data.sageTaxDetailExempt;
+    if (data.sageBillNoTemplate !== undefined) sagePatch.billNoTemplate = data.sageBillNoTemplate;
+    if (Object.keys(sagePatch).length > 0) {
+      const current = await getSettings();
+      await setSetting(actor.id, "exportConfig", mergeExportConfigTarget(current, "sage-intacct", sagePatch));
     }
     return NextResponse.json({
       sageTaxDetailTaxable: data.sageTaxDetailTaxable,

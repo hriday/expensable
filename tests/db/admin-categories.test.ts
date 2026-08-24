@@ -16,8 +16,6 @@ describe("settings", () => {
   it("lists the expected allow-listed keys", () => {
     expect(SETTINGS_KEYS).toEqual([
       "qcRegistered",
-      "sageLocationId",
-      "sageDeptId",
       "brandPrimary",
       "brandPrimaryForeground",
       "brandAccent",
@@ -25,18 +23,17 @@ describe("settings", () => {
       "autoApproveThresholdCad",
       "escalationDays",
       "dualApproveThresholdCad",
-      "sageTaxDetailTaxable",
-      "sageTaxDetailExempt",
-      "sageBillNoTemplate",
       "homeCurrency",
+      "activeExportTarget",
+      "exportConfig",
     ]);
   });
 
   it("returns null for unset keys", async () => {
     const settings = await getSettings();
     expect(settings.qcRegistered).toBeNull();
-    expect(settings.sageLocationId).toBeNull();
-    expect(settings.sageDeptId).toBeNull();
+    expect(settings.activeExportTarget).toBeNull();
+    expect(settings.exportConfig).toBeNull();
   });
 
   it("sets an allow-listed key, reflects it in getSettings, and audits it", async () => {
@@ -52,16 +49,67 @@ describe("settings", () => {
 
   it("overwrites an existing value on subsequent sets", async () => {
     const admin = await mkUser("set2");
-    await setSetting(admin.id, "sageLocationId", "LOC-1");
-    const updated = await setSetting(admin.id, "sageLocationId", "LOC-2");
-    expect(updated.value).toBe("LOC-2");
+    await setSetting(admin.id, "activeExportTarget", "sage-intacct");
+    const updated = await setSetting(admin.id, "activeExportTarget", "quickbooks");
+    expect(updated.value).toBe("quickbooks");
     const settings = await getSettings();
-    expect(settings.sageLocationId).toBe("LOC-2");
+    expect(settings.activeExportTarget).toBe("quickbooks");
+    await db.appSetting.deleteMany({ where: { key: "activeExportTarget" } });
   });
 
   it("rejects a key not in the allowlist", async () => {
     const admin = await mkUser("set3");
     await expect(setSetting(admin.id, "notAKey", "x")).rejects.toThrow(/unknown setting key/i);
+  });
+
+  // Spec E Task 3 (de-Sage-ify export settings): setSettingTx's write-side validation for the
+  // two new keys — outer-shape only for exportConfig (parses as JSON, is an object, top-level
+  // keys are known export target ids); deep per-target field validation is deferred to that
+  // target's adapter (Task 5/6), so a malformed *field* inside a known target (e.g. a
+  // non-string billNoTemplate) is NOT rejected here. See tests/unit/settings.test.ts for the
+  // pure read/merge-helper coverage (getActiveTarget/getExportConfig/mergeExportConfigTarget).
+  describe("activeExportTarget / exportConfig validation", () => {
+    it("rejects an activeExportTarget value that isn't a known export target id", async () => {
+      const admin = await mkUser("aet-bad");
+      await expect(setSetting(admin.id, "activeExportTarget", "not-a-real-target")).rejects.toThrow(/invalid value for activeExportTarget/);
+    });
+
+    it("accepts every known export target id", async () => {
+      const admin = await mkUser("aet-ok");
+      for (const target of ["sage-intacct", "quickbooks", "xero", "netsuite", "custom-csv"]) {
+        const setting = await setSetting(admin.id, "activeExportTarget", target);
+        expect(setting.value).toBe(target);
+      }
+      await db.appSetting.deleteMany({ where: { key: "activeExportTarget" } });
+    });
+
+    it("rejects an exportConfig value that isn't valid JSON", async () => {
+      const admin = await mkUser("ec-badjson");
+      await expect(setSetting(admin.id, "exportConfig", "{not json")).rejects.toThrow(/invalid value for exportConfig/);
+    });
+
+    it("rejects an exportConfig value that's valid JSON but not an object (array/primitive)", async () => {
+      const admin = await mkUser("ec-notobject");
+      await expect(setSetting(admin.id, "exportConfig", "[1,2,3]")).rejects.toThrow(/invalid value for exportConfig/);
+      await expect(setSetting(admin.id, "exportConfig", '"just a string"')).rejects.toThrow(/invalid value for exportConfig/);
+    });
+
+    it("rejects an exportConfig value whose top-level keys aren't known export target ids", async () => {
+      const admin = await mkUser("ec-badtarget");
+      await expect(setSetting(admin.id, "exportConfig", JSON.stringify({ "bogus-target": {} }))).rejects.toThrow(
+        /invalid value for exportConfig: unknown export target id/
+      );
+    });
+
+    it("accepts a well-formed exportConfig blob and round-trips it through getSettings", async () => {
+      const admin = await mkUser("ec-ok");
+      const value = JSON.stringify({ "sage-intacct": { billNoTemplate: "{YYYYMMDD}-{SEQ}-X" } });
+      const setting = await setSetting(admin.id, "exportConfig", value);
+      expect(setting.value).toBe(value);
+      const settings = await getSettings();
+      expect(settings.exportConfig).toBe(value);
+      await db.appSetting.deleteMany({ where: { key: "exportConfig" } });
+    });
   });
 });
 

@@ -79,7 +79,8 @@ describe("POST /api/finance/rules — H2: approval thresholds are no longer FINA
     mockedAuth.mockResolvedValue({ user: { id: finance.id, role: Role.FINANCE } } as never);
     const res = await financeRulesPOST(financeRulesReq({ sageTaxDetailTaxable: "GST Taxable Purchase" }));
     expect(res.status).toBe(200);
-    await db.appSetting.deleteMany({ where: { key: "sageTaxDetailTaxable" } });
+    // Spec E Task 3: this now folds into exportConfig["sage-intacct"], not its own row.
+    await db.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget"] } } });
   });
 });
 

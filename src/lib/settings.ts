@@ -6,8 +6,6 @@ import { db } from "@/lib/db";
 // arbitrary keys written through the admin settings surface.
 export const SETTINGS_KEYS = [
   "qcRegistered",
-  "sageLocationId",
-  "sageDeptId",
   "brandPrimary",
   "brandPrimaryForeground",
   "brandAccent",
@@ -21,29 +19,38 @@ export const SETTINGS_KEYS = [
   // two keys above. See the cross-key guard in setSetting: when both this and
   // autoApproveThresholdCad are set, dual must be strictly greater than auto.
   "dualApproveThresholdCad",
-  // Plan 18 (Sage export tax columns) — Sage Intacct TAX_DETAILID names, plain non-empty
-  // trimmed strings (like the brand colors below), NOT a CLEARABLE_KEYS sentinel: unset
-  // simply means "unset" (null), there's no separate OFF state to represent. Export-time
-  // resolution/defaulting/the taxable-required-when-taxed rule lives in src/lib/sage.ts, not
-  // here - this module only stores and format-validates the two strings.
-  "sageTaxDetailTaxable",
-  "sageTaxDetailExempt",
-  // Plan 20 (user: "in the sage export, the bill number needs to be changed"; revised
-  // mid-flight to be finance-customizable): the Sage BILL_NO template, containing
-  // {YYYYMMDD}/{SEQ} tokens. Same non-empty/non-clearable convention as the two tax-detail
-  // keys above - settings.ts only shape-validates it (token/charset/length); the DEFAULT
-  // value and the actual per-export rendering live in src/lib/sage.ts, matching where
-  // DEFAULT_EXEMPT_TAX_DETAIL lives for the same reason (export-time resolution is that
-  // module's job, not this one's).
-  "sageBillNoTemplate",
   // homeCurrency: the org's reporting currency, seeded directly via prisma/seed.ts today
   // (appSetting.upsert) and now also reachable through setSetting/the admin settings route.
   // A plain 3-letter ISO-4217 code (e.g. "USD") - no CLEARABLE_KEYS entry, since there's no
   // "explicitly OFF" state to represent (same convention as the Sage tax-detail keys above).
   "homeCurrency",
+  // Spec E Task 3 (de-Sage-ify export settings): replaces the five Sage-named keys that used
+  // to live here (sageLocationId/sageDeptId/sageTaxDetailTaxable/sageTaxDetailExempt/
+  // sageBillNoTemplate) with a target-neutral pair so this module doesn't need a new key per
+  // accounting system. activeExportTarget picks which adapter is live (validated against
+  // EXPORT_TARGET_IDS below); exportConfig is a JSON-string blob keyed by target id, e.g.
+  // {"sage-intacct": {billNoTemplate, taxDetailTaxable, taxDetailExempt, locationId, deptId}}.
+  // This module only validates the OUTER shape (parses as JSON, is an object, top-level keys
+  // are known target ids) - deep per-field validation of a given target's config (the old
+  // bill-no-template token/charset/length rules, the tax-detail non-empty rule, etc.) is
+  // deferred to that target's adapter (Task 5/6), not re-implemented here. See
+  // getActiveTarget/getExportConfig below and the settings_export_config data migration that
+  // folds forward any pre-existing sage* rows.
+  "activeExportTarget",
+  "exportConfig",
 ] as const;
 export type SettingKey = (typeof SETTINGS_KEYS)[number];
 export type Settings = Record<SettingKey, string | null>;
+
+// Every accounting-export target this app knows how to plug in. Only "sage-intacct" has an
+// adapter today (src/lib/sage.ts) - the other four are reserved ids so activeExportTarget/
+// exportConfig's shape (and the migration that seeds them) doesn't need to change again when
+// a second adapter is added. Exported (alongside ExportTargetId) so later tasks - the adapter
+// registry, the rebuilt export settings UI, the data migration's own test - share one
+// definition instead of re-deriving the set.
+export const EXPORT_TARGET_IDS = ["sage-intacct", "quickbooks", "xero", "netsuite", "custom-csv"] as const;
+export type ExportTargetId = (typeof EXPORT_TARGET_IDS)[number];
+const DEFAULT_EXPORT_TARGET: ExportTargetId = "sage-intacct";
 
 // Accepts an optional Prisma client so callers running inside a db.$transaction (e.g.
 // submitReport's auto-approve check) can pass `tx` and read the setting within the same
@@ -73,62 +80,9 @@ const ESCALATION_DAYS_RE = /^\d+$/;
 // Plan 14 (dual approval) — same shape/validation as autoApproveThresholdCad.
 const DUAL_APPROVE_THRESHOLD_RE = /^\d+(\.\d{1,2})?$/;
 
-// Plan 18: Sage TAX_DETAILID names — plain non-empty strings (free text, unlike the hex
-// colors/numeric thresholds above; a Sage tax detail name has no fixed format to regex
-// against), validated the same defense-in-depth way as every other key here. NOT in
-// CLEARABLE_KEYS — these two never accept "" as a value at all (there's no "explicitly OFF"
-// state to represent; the row is simply absent when unset).
-const SAGE_TAX_DETAIL_KEYS = new Set<SettingKey>(["sageTaxDetailTaxable", "sageTaxDetailExempt"]);
-
-// Plan 20: sageBillNoTemplate validation. Every error message below deliberately contains the
-// literal lowercase word "template" (not just relying on the key name's capitalized
-// "...Template" substring) so callers can match /template/ uniformly, per the plan.
-const BILL_NO_TEMPLATE_TOKEN_RE = /\{[^}]*\}/g;
-const KNOWN_BILL_NO_TEMPLATE_TOKENS = new Set(["{YYYYMMDD}", "{SEQ}"]);
-// Allowed literal characters OUTSIDE the {YYYYMMDD}/{SEQ} tokens themselves.
-const BILL_NO_TEMPLATE_LITERAL_RE = /^[A-Za-z0-9._/\- ]*$/;
-const MAX_BILL_NO_TEMPLATE_RENDERED_LENGTH = 40;
-
 // homeCurrency: 3-letter uppercase ISO-4217 code (e.g. "USD"), same defense-in-depth
 // precedent as every other key above.
 const CURRENCY_RE = /^[A-Z]{3}$/;
-
-// Small, self-contained, unexported preview render - JUST for the length check below, kept
-// deliberately independent of src/lib/sage.ts's own (also small) renderBillNoTemplate rather
-// than importing it, so this module's contract stays "shape-validate only, no defaulting/
-// resolution" (same precedent as the tax-detail keys' DEFAULT_EXEMPT_TAX_DETAIL living in
-// sage.ts, not here). Both implementations do the same trivial substring replace - if the
-// token syntax ever changes, update both.
-function previewRenderedLength(template: string): number {
-  return template.replace(/\{YYYYMMDD\}/g, "20260811").replace(/\{SEQ\}/g, "000").length;
-}
-
-function validateBillNoTemplate(value: string): void {
-  const trimmed = value.trim();
-  if (trimmed === "") {
-    throw new Error("invalid value for sageBillNoTemplate: template cannot be empty");
-  }
-  const tokens: string[] = trimmed.match(BILL_NO_TEMPLATE_TOKEN_RE) ?? [];
-  const unknownTokens = [...new Set(tokens.filter((t) => !KNOWN_BILL_NO_TEMPLATE_TOKENS.has(t)))];
-  if (unknownTokens.length > 0) {
-    throw new Error(`invalid value for sageBillNoTemplate: unknown template token(s): ${unknownTokens.join(", ")}`);
-  }
-  if (!tokens.includes("{SEQ}")) {
-    throw new Error("invalid value for sageBillNoTemplate: template must contain {SEQ} (uniqueness is load-bearing)");
-  }
-  const withoutTokens = trimmed.replace(BILL_NO_TEMPLATE_TOKEN_RE, "");
-  if (!BILL_NO_TEMPLATE_LITERAL_RE.test(withoutTokens)) {
-    throw new Error(
-      "invalid value for sageBillNoTemplate: template may only contain letters, numbers, spaces, and . _ / - outside {YYYYMMDD}/{SEQ}"
-    );
-  }
-  const renderedLength = previewRenderedLength(trimmed);
-  if (renderedLength > MAX_BILL_NO_TEMPLATE_RENDERED_LENGTH) {
-    throw new Error(
-      `invalid value for sageBillNoTemplate: rendered template is too long (${renderedLength} chars, max ${MAX_BILL_NO_TEMPLATE_RENDERED_LENGTH})`
-    );
-  }
-}
 
 // Settings whose OFF representation is an explicit empty-string write (the admin settings
 // API has no way to delete a row, only upsert a string) rather than the row being absent.
@@ -161,20 +115,29 @@ export async function setSettingTx(tx: Client, actorId: string, key: string, val
   if (BRAND_COLOR_KEYS.has(key as SettingKey) && !HEX_COLOR_RE.test(value)) {
     throw new Error(`invalid value for ${key}: must be a #rrggbb hex color`);
   }
-  if (SAGE_TAX_DETAIL_KEYS.has(key as SettingKey)) {
-    if (value.trim() === "") {
-      throw new Error(`invalid value for ${key}: must be a non-empty string`);
-    }
-    // Stored trimmed - Sage's TAX_DETAILID match is exact-string, so stray leading/trailing
-    // whitespace here would silently break the Sage import rather than fail loudly.
-    value = value.trim();
-  }
-  if (key === "sageBillNoTemplate") {
-    validateBillNoTemplate(value);
-    value = value.trim();
-  }
   if (key === "homeCurrency" && !CURRENCY_RE.test(value)) {
     throw new Error("invalid value for homeCurrency: must be a 3-letter ISO-4217 code (e.g. USD)");
+  }
+  if (key === "activeExportTarget" && !(EXPORT_TARGET_IDS as readonly string[]).includes(value)) {
+    throw new Error(`invalid value for activeExportTarget: must be one of ${EXPORT_TARGET_IDS.join(", ")}`);
+  }
+  // exportConfig: outer-shape validation only (parses as JSON, is a plain object, every
+  // top-level key is a known export target id) - see the SETTINGS_KEYS comment above for why
+  // deep per-target field validation is deliberately NOT done here.
+  if (key === "exportConfig") {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      throw new Error("invalid value for exportConfig: must be valid JSON");
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error("invalid value for exportConfig: must be a JSON object");
+    }
+    const unknownTargets = Object.keys(parsed).filter((k) => !(EXPORT_TARGET_IDS as readonly string[]).includes(k));
+    if (unknownTargets.length > 0) {
+      throw new Error(`invalid value for exportConfig: unknown export target id(s): ${unknownTargets.join(", ")}`);
+    }
   }
   // "" is the clear/OFF sentinel for these two keys (see CLEARABLE_KEYS) — skip the
   // format check for it, but every non-empty value must be a valid positive number.
@@ -233,4 +196,60 @@ export async function setSettingTx(tx: Client, actorId: string, key: string, val
 // caller already inside its own db.$transaction (importConfig) needs setSettingTx directly.
 export async function setSetting(actorId: string, key: string, value: string): Promise<AppSetting> {
   return db.$transaction((tx) => setSettingTx(tx, actorId, key, value));
+}
+
+// getActiveTarget/getExportConfig (Spec E Task 3): the read-side pair for
+// activeExportTarget/exportConfig. Both are deliberately permissive on malformed/missing
+// input (default instead of throw) — unlike setSettingTx's validation above, a READ must
+// never fail the page/export it's called from just because some earlier write left the row
+// unset or (in principle, since this module only shape-validates on write) subtly odd.
+export function getActiveTarget(settings: Settings): ExportTargetId {
+  const value = settings.activeExportTarget;
+  return value !== null && (EXPORT_TARGET_IDS as readonly string[]).includes(value)
+    ? (value as ExportTargetId)
+    : DEFAULT_EXPORT_TARGET;
+}
+
+export function getExportConfig(settings: Settings): Record<string, unknown> {
+  if (!settings.exportConfig) return {};
+  try {
+    const parsed: unknown = JSON.parse(settings.exportConfig);
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // fall through to the {} default below
+  }
+  return {};
+}
+
+// getExportConfigField: convenience read of a single string field out of one target's slice
+// of exportConfig (e.g. getExportConfigField(settings, "sage-intacct", "billNoTemplate")) -
+// used by src/lib/sage.ts and the two admin/finance pages that still surface the Sage export
+// settings form (Task 3 stopgap; rebuilt properly once the adapter registry lands). Returns
+// null for a missing target, a missing field, or a non-string field value.
+export function getExportConfigField(settings: Settings, targetId: ExportTargetId, field: string): string | null {
+  const target = getExportConfig(settings)[targetId];
+  if (target === null || typeof target !== "object" || Array.isArray(target)) return null;
+  const value = (target as Record<string, unknown>)[field];
+  return typeof value === "string" ? value : null;
+}
+
+// mergeExportConfigTarget: builds the JSON string to write back to the exportConfig setting
+// after patching a single target's fields, preserving every other target untouched. Used by
+// the admin settings / finance rules routes' Task 3 stopgap (they still accept the old flat
+// sageTaxDetailTaxable/sageTaxDetailExempt/sageBillNoTemplate field names over HTTP, but now
+// fold them into exportConfig["sage-intacct"] instead of writing three standalone keys).
+export function mergeExportConfigTarget(
+  settings: Settings,
+  targetId: ExportTargetId,
+  patch: Record<string, string>
+): string {
+  const current = getExportConfig(settings);
+  const currentTarget = current[targetId];
+  const mergedTarget = {
+    ...(currentTarget !== null && typeof currentTarget === "object" && !Array.isArray(currentTarget) ? currentTarget : {}),
+    ...patch,
+  };
+  return JSON.stringify({ ...current, [targetId]: mergedTarget });
 }

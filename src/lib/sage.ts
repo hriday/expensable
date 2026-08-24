@@ -2,7 +2,7 @@ import { ExpenseReport, Prisma, ReportStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { receiptCadAmount, receiptTaxCadTotal, round2 } from "@/lib/finance";
 import { toCsv, type CsvColumn } from "@/lib/csv";
-import { getSettings } from "@/lib/settings";
+import { getSettings, getExportConfigField } from "@/lib/settings";
 
 // Plan 18 (user: "in the export there's no tax? That's the issue"): the exempt Sage tax
 // detail name, used whenever a line has zero CAD tax and `sageTaxDetailExempt` hasn't been
@@ -349,10 +349,15 @@ async function buildSageExportOnce(
     // partial stamp/file). An all-exempt export (every line's tax total is 0) never needs the
     // taxable name at all - matches the company's own history (every row of the July sample
     // is exempt).
+    // Spec E Task 3 (de-Sage-ify export settings): these three used to be their own top-level
+    // AppSetting rows (sageTaxDetailExempt/sageTaxDetailTaxable/sageBillNoTemplate); they now
+    // live inside the generic exportConfig blob under the "sage-intacct" target id, folded
+    // forward by the settings_export_config data migration. Everything below this point is
+    // unchanged - same defaulting, same "taxable has no default" rule.
     const settings = await getSettings(tx);
-    const exemptTaxDetail = settings.sageTaxDetailExempt?.trim() || DEFAULT_EXEMPT_TAX_DETAIL;
-    const taxableTaxDetail = settings.sageTaxDetailTaxable?.trim() || null;
-    const billNoTemplate = settings.sageBillNoTemplate?.trim() || DEFAULT_BILL_NO_TEMPLATE;
+    const exemptTaxDetail = getExportConfigField(settings, "sage-intacct", "taxDetailExempt")?.trim() || DEFAULT_EXEMPT_TAX_DETAIL;
+    const taxableTaxDetail = getExportConfigField(settings, "sage-intacct", "taxDetailTaxable")?.trim() || null;
+    const billNoTemplate = getExportConfigField(settings, "sage-intacct", "billNoTemplate")?.trim() || DEFAULT_BILL_NO_TEMPLATE;
 
     const hasTaxedLine = found.some((report) =>
       report.receipts.some((receipt) => receiptTaxCadTotal(receipt.taxes) > 0)

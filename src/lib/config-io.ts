@@ -2,15 +2,57 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { getSettings, setSettingTx, type SettingKey } from "@/lib/settings";
 
-export const CONFIG_SCHEMA_VERSION = 1;
+// Bumped 1 -> 2 (Spec E Task 3, de-Sage-ify export settings): the bundle's `sage` section
+// (locationId/deptId/taxDetailTaxable/taxDetailExempt/billNoTemplate) is replaced by
+// `exportSettings` (activeExportTarget + the JSON-string exportConfig blob). importConfig
+// below still accepts a legacy v1 bundle carrying the old `sage` section - see
+// migrateLegacyBundle - so an export taken before this change can still be re-imported.
+export const CONFIG_SCHEMA_VERSION = 2;
 
 // bundle-section field -> AppSetting key
 export const SETTING_MAP: Record<string, Record<string, SettingKey>> = {
   general:  { homeCurrency: "homeCurrency", qcRegistered: "qcRegistered" },
-  sage:     { locationId: "sageLocationId", deptId: "sageDeptId", taxDetailTaxable: "sageTaxDetailTaxable", taxDetailExempt: "sageTaxDetailExempt", billNoTemplate: "sageBillNoTemplate" },
+  exportSettings: { activeExportTarget: "activeExportTarget", exportConfig: "exportConfig" },
   rules:    { autoApproveThresholdCad: "autoApproveThresholdCad", escalationDays: "escalationDays", dualApproveThresholdCad: "dualApproveThresholdCad" },
   branding: { primary: "brandPrimary", primaryForeground: "brandPrimaryForeground", accent: "brandAccent", surface: "brandSurface" },
 };
+
+// Legacy (schemaVersion 1) bundle shape's `sage` section field names -> the field names they
+// map to inside exportConfig["sage-intacct"] (identical today, kept as an explicit map rather
+// than assumed so a future rename on either side doesn't silently break this back-compat path).
+const LEGACY_SAGE_FIELD_MAP: Record<string, string> = {
+  locationId: "locationId",
+  deptId: "deptId",
+  taxDetailTaxable: "taxDetailTaxable",
+  taxDetailExempt: "taxDetailExempt",
+  billNoTemplate: "billNoTemplate",
+};
+
+// Upgrades a v1 bundle (flat `sage: {...}` section, no `exportSettings`) in place, in memory,
+// to the current v2 shape before schema validation - so importConfig can still accept a config
+// bundle exported before this task. A bundle that's already v2 (has `exportSettings`, no
+// `sage`) or isn't an object at all passes through unchanged (configBundleSchema.safeParse is
+// what rejects those cases with a proper error). Only non-"" legacy sage fields are folded in,
+// matching exportConfig()'s own "" == unset convention (see importConfig's settingWrites skip
+// below) - an all-unset legacy `sage` section becomes exportConfig: "" (unset), not "{}".
+function migrateLegacyBundle(raw: unknown): unknown {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const obj = raw as Record<string, unknown>;
+  if (!("sage" in obj) || "exportSettings" in obj) return raw;
+  const { sage, ...rest } = obj;
+  const legacySage = (sage ?? {}) as Record<string, string>;
+  const sageIntacctConfig = Object.fromEntries(
+    Object.entries(LEGACY_SAGE_FIELD_MAP)
+      .map(([legacyField, targetField]) => [targetField, legacySage[legacyField]])
+      .filter(([, value]) => typeof value === "string" && value !== "")
+  );
+  const exportConfigValue = Object.keys(sageIntacctConfig).length > 0 ? JSON.stringify({ "sage-intacct": sageIntacctConfig }) : "";
+  return {
+    ...rest,
+    schemaVersion: CONFIG_SCHEMA_VERSION,
+    exportSettings: { activeExportTarget: "sage-intacct", exportConfig: exportConfigValue },
+  };
+}
 
 const strOrEmpty = z.string().default("");
 // Shared category element shape — reused standalone by importCategories (categories-only CSV
@@ -25,7 +67,9 @@ const categoryElementSchema = z
 export const configBundleSchema = z.object({
   schemaVersion: z.literal(CONFIG_SCHEMA_VERSION),
   general:  z.object({ homeCurrency: strOrEmpty, qcRegistered: strOrEmpty }),
-  sage:     z.object({ locationId: strOrEmpty, deptId: strOrEmpty, taxDetailTaxable: strOrEmpty, taxDetailExempt: strOrEmpty, billNoTemplate: strOrEmpty }),
+  // activeExportTarget: an ExportTargetId string (or "" when unset). exportConfig: a
+  // JSON-string blob keyed by target id (or "" when unset) - see src/lib/settings.ts.
+  exportSettings: z.object({ activeExportTarget: strOrEmpty, exportConfig: strOrEmpty }),
   rules:    z.object({ autoApproveThresholdCad: strOrEmpty, escalationDays: strOrEmpty, dualApproveThresholdCad: strOrEmpty }),
   branding: z.object({ primary: strOrEmpty, primaryForeground: strOrEmpty, accent: strOrEmpty, surface: strOrEmpty }),
   entities:    z.array(z.object({ code: z.string().min(1), name: z.string().min(1), isDefault: z.boolean(), active: z.boolean() })),
@@ -45,7 +89,7 @@ export async function exportConfig(): Promise<ConfigBundle> {
   ]);
   return configBundleSchema.parse({
     schemaVersion: CONFIG_SCHEMA_VERSION,
-    general: section(SETTING_MAP.general), sage: section(SETTING_MAP.sage),
+    general: section(SETTING_MAP.general), exportSettings: section(SETTING_MAP.exportSettings),
     rules: section(SETTING_MAP.rules), branding: section(SETTING_MAP.branding),
     entities: entities.map((e) => ({ code: e.code, name: e.name, isDefault: e.isDefault, active: e.active })),
     departments: departments.map((d) => ({ code: d.code, name: d.name, active: d.active })),
@@ -57,13 +101,14 @@ export async function exportConfig(): Promise<ConfigBundle> {
 // deletes a row not present in the bundle): entities upsert by code, departments by code,
 // categories by name. Throws a readable Error and applies NOTHING to the db on any
 // validation/guard failure (schema, exactly-one-default, or a per-setting guard like
-// sageBillNoTemplate's {SEQ} requirement — the latter fails inside the transaction, which rolls
-// back everything already written earlier in the same call).
+// exportConfig's "unknown export target id" check — the latter fails inside the transaction,
+// which rolls back everything already written earlier in the same call). Accepts a legacy
+// (schemaVersion 1, flat `sage` section) bundle via migrateLegacyBundle above.
 export async function importConfig(
   actorId: string,
   raw: unknown
 ): Promise<{ entities: number; departments: number; categories: number; settings: number }> {
-  const parsed = configBundleSchema.safeParse(raw);
+  const parsed = configBundleSchema.safeParse(migrateLegacyBundle(raw));
   if (!parsed.success) {
     throw new Error(`invalid config bundle: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
   }
@@ -74,12 +119,11 @@ export async function importConfig(
   }
   const defaultEntityCode = defaultEntities[0].code;
 
-  // Flatten the bundle's settings sections into a key/value list up front. "" is
-  // exportConfig's null-sentinel for every setting (see SETTING_MAP) — skip it here rather
-  // than writing it through setSettingTx, which rejects "" outright for every non-clearable
-  // key in this bundle (homeCurrency, the two sage tax-detail keys, sageBillNoTemplate, the
-  // four brand colors). Without this skip, round-tripping an export that has any unset
-  // setting would throw on import.
+  // Flatten the bundle's settings sections into a key/value list up front. "" is the bundle's
+  // null-sentinel for every setting (see SETTING_MAP) — skip it here rather than writing it
+  // through setSettingTx, which rejects "" outright for every non-clearable key in this bundle
+  // (homeCurrency, activeExportTarget, exportConfig, the four brand colors). Without this
+  // skip, round-tripping an export that has any unset setting would throw on import.
   const settingWrites: { key: SettingKey; value: string }[] = [];
   for (const [sectionName, map] of Object.entries(SETTING_MAP)) {
     const sec = (b as unknown as Record<string, Record<string, string>>)[sectionName];

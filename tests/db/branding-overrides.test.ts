@@ -201,8 +201,8 @@ describe("setSetting brand color hex validation (defense-in-depth behind the rou
 
   it("does not apply hex validation to non-color setting keys", async () => {
     const admin = await mkUser("badhex4");
-    const setting = await setSetting(admin.id, "sageLocationId", "LOC-1");
-    expect(setting.value).toBe("LOC-1");
-    await db.appSetting.deleteMany({ where: { key: "sageLocationId" } });
+    const setting = await setSetting(admin.id, "activeExportTarget", "sage-intacct");
+    expect(setting.value).toBe("sage-intacct");
+    await db.appSetting.deleteMany({ where: { key: "activeExportTarget" } });
   });
 });

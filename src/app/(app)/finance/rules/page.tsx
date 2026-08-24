@@ -1,5 +1,5 @@
 import { requireRole } from "@/lib/authz";
-import { getSettings } from "@/lib/settings";
+import { getSettings, getExportConfigField } from "@/lib/settings";
 import { SageExportSettingsCard } from "@/components/SageExportSettingsCard";
 
 // H2 fix (Plan 23 batch 5): this page used to also render <ApprovalRules> (the auto-approve/
@@ -16,9 +16,9 @@ export default async function FinanceRulesPage() {
     <div>
       <h1 className="mb-4 text-2xl font-semibold">Sage export settings</h1>
       <SageExportSettingsCard
-        initialTaxable={settings.sageTaxDetailTaxable}
-        initialExempt={settings.sageTaxDetailExempt}
-        initialBillNoTemplate={settings.sageBillNoTemplate}
+        initialTaxable={getExportConfigField(settings, "sage-intacct", "taxDetailTaxable")}
+        initialExempt={getExportConfigField(settings, "sage-intacct", "taxDetailExempt")}
+        initialBillNoTemplate={getExportConfigField(settings, "sage-intacct", "billNoTemplate")}
       />
     </div>
   );

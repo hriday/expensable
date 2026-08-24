@@ -306,15 +306,24 @@ const configSchema: ExportConfigField[] = [
 
 // ---- build --------------------------------------------------------------------------------
 
-// Marks exportedAt for every report that actually contributed a row (i.e. every id that
-// resolved to an APPROVED report via loadExportRows) - `exportedAt: null` in the WHERE makes
-// this idempotent (a report already marked stays untouched) rather than throwing, unlike
-// Sage's stricter guard-then-stamp transaction (buildSageExportOnce). That richer validation
-// (already-exported/self-dealing rejection, atomic race-loser detection) belongs to the
-// export-dispatch route layer (a later task) once ExportContext carries an actorId end to
-// end - see this task's brief for why that's deliberately out of scope here. A single
-// updateMany is already atomic, so no explicit transaction wrapper is needed for this
-// simpler, no-throw stamp.
+// Guards, stamps exportedAt, and writes an audit row for every report that contributed a row
+// (each id that resolved to an APPROVED report via loadExportRows) — brought to parity with
+// Sage's buildSageExportOnce now that ExportContext carries actorId/reexport/targetId end to
+// end:
+//  - Self-dealing (SoD) guard: the acting FINANCE user cannot export a report they own —
+//    same rejection Sage enforces ("cannot export your own report"), same owner-first
+//    ordering (checked before the already-exported guard).
+//  - Already-exported guard: a report with exportedAt set is NOT silently re-stamped unless
+//    ctx.reexport is set — matches Sage (throws "report(s) already exported" otherwise). The
+//    stamp updateMany re-asserts `exportedAt: null` and compares count, so a concurrent
+//    double-export can't both pass the guard and both stamp (same atomic race-loser detection
+//    as Sage).
+//  - Audit: one AuditLog row per report, in the SAME transaction as the stamp so audit+stamp
+//    are atomic — action report.export (or report.reexport on a reexport), attributing
+//    ctx.actorId, with the active targetId recorded in detail (the generic adapter instance is
+//    shared across quickbooks/xero/netsuite/custom-csv, so the row must say which target).
+// Sage's own path (buildSageExport) is unchanged; this only reaches parity for the generic
+// targets. The CSV bytes are built from `rows` and are unaffected by any of this.
 async function build(reportIds: string[], ctx: ExportContext): Promise<ExportResult> {
   const cfg = ctx.config as GenericCsvConfig;
   const rows = await loadExportRows(reportIds);
@@ -322,9 +331,47 @@ async function build(reportIds: string[], ctx: ExportContext): Promise<ExportRes
 
   const exportedReportIds = [...new Set(rows.map((r) => r.reportId))];
   if (exportedReportIds.length > 0) {
-    await db.expenseReport.updateMany({
-      where: { id: { in: exportedReportIds }, exportedAt: null },
-      data: { exportedAt: new Date() },
+    await db.$transaction(async (tx) => {
+      const reports = await tx.expenseReport.findMany({
+        where: { id: { in: exportedReportIds } },
+        select: { id: true, name: true, ownerId: true, exportedAt: true },
+      });
+
+      // Self-dealing (SoD): reject any report the actor themself owns — deliberately BEFORE
+      // the already-exported check, mirroring buildSageExportOnce's owner-first ordering.
+      if (ctx.actorId) {
+        const ownReports = reports.filter((r) => r.ownerId === ctx.actorId);
+        if (ownReports.length > 0) {
+          throw new Error(`cannot export your own report: ${ownReports.map((r) => r.name).join(", ")}`);
+        }
+      }
+
+      if (!ctx.reexport) {
+        const alreadyExported = reports.filter((r) => r.exportedAt !== null);
+        if (alreadyExported.length > 0) {
+          throw new Error(`report(s) already exported: ${alreadyExported.map((r) => r.name).join(", ")}`);
+        }
+        const flipped = await tx.expenseReport.updateMany({
+          where: { id: { in: exportedReportIds }, exportedAt: null },
+          data: { exportedAt: new Date() },
+        });
+        if (flipped.count !== exportedReportIds.length) {
+          throw new Error("report(s) already exported: lost the race to a concurrent export");
+        }
+      }
+
+      const action = ctx.reexport ? "report.reexport" : "report.export";
+      for (const report of reports) {
+        await tx.auditLog.create({
+          data: {
+            actorId: ctx.actorId ?? null,
+            action,
+            targetType: "ExpenseReport",
+            targetId: report.id,
+            detail: { reportName: report.name, target: ctx.targetId ?? null },
+          },
+        });
+      }
     });
   }
 

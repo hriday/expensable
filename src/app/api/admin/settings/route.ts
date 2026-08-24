@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSettings, setSetting, mergeExportConfigTarget } from "@/lib/settings";
+import { resolveAdapter } from "@/lib/export/registry";
 import { requireRoleOr403, parseJsonBody, mutationError, assertSameOrigin } from "@/lib/api-route";
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "must be a #rrggbb hex color");
@@ -83,6 +84,13 @@ export async function POST(req: NextRequest) {
     if (data.sageTaxDetailExempt !== undefined) sagePatch.taxDetailExempt = data.sageTaxDetailExempt;
     if (data.sageBillNoTemplate !== undefined) sagePatch.billNoTemplate = data.sageBillNoTemplate;
     if (Object.keys(sagePatch).length > 0) {
+      // Deep field validation (parity with /api/finance/rules and importConfig): run the Sage
+      // adapter's own validateConfig on the patch before persisting, so a bill-no template
+      // missing {SEQ} (which would render identical sageBillNo per report and collide on the
+      // @unique at export time), or an empty tax-detail name, is rejected with a clear
+      // field-level message rather than shape-checked and silently stored. validateConfig
+      // trims in place, so the merged write stores the cleaned values.
+      resolveAdapter("sage-intacct").validateConfig(sagePatch);
       const current = await getSettings();
       await setSetting(actor.id, "exportConfig", mergeExportConfigTarget(current, "sage-intacct", sagePatch));
     }

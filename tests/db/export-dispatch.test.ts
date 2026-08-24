@@ -12,7 +12,6 @@ vi.mock("@/auth", () => ({
 
 import { auth } from "@/auth";
 import { POST, GET } from "@/app/api/finance/accounting-export/route";
-import { POST as sagePOST } from "@/app/api/finance/sage/route";
 import { buildSageExport } from "@/lib/sage";
 import { setSetting } from "@/lib/settings";
 
@@ -170,6 +169,15 @@ describe("POST /api/finance/accounting-export: dispatch via active adapter", () 
     const refreshed = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
     expect(refreshed.exportedAt).not.toBeNull();
     expect(refreshed.sageBillNo).not.toBeNull(); // sage adapter assigns a BILL_NO
+
+    // Fix 1 (parity): Sage still writes its OWN audit action (report.sage_export), NOT the
+    // generic report.export — the two paths audit independently.
+    const sageAudits = await db.auditLog.findMany({
+      where: { targetType: "ExpenseReport", targetId: report.id },
+    });
+    expect(sageAudits.map((a) => a.action)).toContain("report.sage_export");
+    expect(sageAudits.map((a) => a.action)).not.toContain("report.export");
+    expect(sageAudits.find((a) => a.action === "report.sage_export")?.actorId).toBe(finance.id);
   });
 
   it("forbids a non-FINANCE/ADMIN actor (403), no export performed", async () => {
@@ -203,31 +211,6 @@ describe("POST /api/finance/accounting-export: dispatch via active adapter", () 
     expect(res.status).toBe(403);
   });
 
-  it("back-compat: the old /api/finance/sage POST re-exports the same dispatch handler", async () => {
-    const admin = await mkUser("compat-admin", Role.ADMIN);
-    await setSetting(admin.id, "activeExportTarget", "custom-csv");
-    const finance = await mkUser("compat-finance", Role.FINANCE);
-    const owner = await mkUser("compat-owner");
-    const category = await mkCategory("compat", "6500");
-    const entity = await mkEntity("compat");
-    const report = await mkApprovedReportWithReceipt({
-      ownerId: owner.id,
-      categoryId: category.id,
-      entityId: entity.id,
-      merchant: "Compat Merchant",
-      reason: "compat-reason",
-      total: "7.00",
-    });
-
-    mockedAuth.mockResolvedValue(session(finance) as never);
-    const res = await sagePOST(postReq({ reportIds: [report.id] }, { path: "/api/finance/sage" }));
-    expect(res.status).toBe(200);
-    const body = await res.text();
-    expect(body).toContain("Compat Merchant");
-
-    const refreshed = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
-    expect(refreshed.exportedAt).not.toBeNull();
-  });
 });
 
 describe("GET /api/finance/accounting-export: list endpoints preserved", () => {

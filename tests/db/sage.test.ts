@@ -16,6 +16,7 @@ vi.mock("@/auth", () => ({
 
 import { auth } from "@/auth";
 import { POST as financeRulesPOST } from "@/app/api/finance/rules/route";
+import { POST as adminSettingsPOST } from "@/app/api/admin/settings/route";
 
 const mockedAuth = vi.mocked(auth);
 const db = new PrismaClient();
@@ -1093,5 +1094,42 @@ describe("POST /api/finance/rules: Plan 20 sage keys (i)", () => {
     expect(after).toBe(before);
 
     await db.user.delete({ where: { id: finance.id } });
+  });
+});
+
+// Fix 2 (final-fix): /api/admin/settings, which folds sageBillNoTemplate/tax-detail names
+// into exportConfig["sage-intacct"], now runs the Sage adapter's validateConfig before
+// persisting (closing the asymmetry with /api/finance/rules) — a missing-{SEQ} template is
+// rejected (400 /template/) and NOT persisted; a valid one still persists.
+describe("POST /api/admin/settings: sage exportConfig validation (Fix 2)", () => {
+  function adminReq(body: unknown) {
+    return new NextRequest("http://localhost:3000/api/admin/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("rejects a sageBillNoTemplate missing {SEQ} (400 /template/), leaving the stored value untouched", async () => {
+    const admin = await mkUser("admin-settings-invalid-template", Role.ADMIN);
+    mockedAuth.mockResolvedValue({ user: { id: admin.id, role: Role.ADMIN } } as never);
+
+    const before = getExportConfigField(await getSettings(), "sage-intacct", "billNoTemplate");
+
+    const res = await adminSettingsPOST(adminReq({ sageBillNoTemplate: "{YYYYMMDD}-EXP" }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/template/);
+
+    const after = getExportConfigField(await getSettings(), "sage-intacct", "billNoTemplate");
+    expect(after).toBe(before);
+  });
+
+  it("persists a valid sageBillNoTemplate", async () => {
+    const admin = await mkUser("admin-settings-valid-template", Role.ADMIN);
+    mockedAuth.mockResolvedValue({ user: { id: admin.id, role: Role.ADMIN } } as never);
+
+    const res = await adminSettingsPOST(adminReq({ sageBillNoTemplate: "ADM-{YYYYMMDD}-{SEQ}" }));
+    expect(res.status).toBe(200);
+    expect(getExportConfigField(await getSettings(), "sage-intacct", "billNoTemplate")).toBe("ADM-{YYYYMMDD}-{SEQ}");
   });
 });

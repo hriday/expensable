@@ -31,9 +31,14 @@ export interface ExportContext {
   // never the exported file's bytes.
   actorId: string;
   // true = re-download an already-exported set without re-stamping exportedAt (the Sage
-  // adapter forwards this to buildSageExport). Generic CSV ignores it (its stamp is already
-  // idempotent via `exportedAt: null` in the WHERE).
+  // adapter forwards this to buildSageExport; the generic adapter mirrors it — skips the
+  // stamp and records a report.reexport audit row instead of report.export).
   reexport: boolean;
+  // The active export target id this build is running as. The generic adapter records it in
+  // its audit rows' detail (the SAME genericCsvAdapter instance serves quickbooks/xero/
+  // netsuite/custom-csv, so the row itself must say which one). Optional so a direct
+  // lib/test call to an adapter can omit it; the dispatch route always sets it.
+  targetId?: ExportTargetId;
 }
 
 // Declarative UI descriptor for one field of an adapter's config form — lets the settings

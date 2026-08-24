@@ -184,6 +184,50 @@ describe("importConfig", () => {
     expect(after.entities.find((e) => e.code === divergedEntity.code)?.name).toBe(divergedEntity.name);
   });
 
+  // Fix 2 (final-fix): importConfig now runs each export target's ADAPTER validateConfig on
+  // its exportConfig slice before persisting — parity with /api/finance/rules and
+  // /api/admin/settings. The load-bearing case: a Sage billNoTemplate missing {SEQ} renders
+  // an identical sageBillNo for every report and collides on the @unique at export time.
+  it("rejects a bundle whose sage-intacct billNoTemplate is missing {SEQ}, applying nothing", async () => {
+    const admin = await mkUser("fix2-import-bad");
+    const before = await exportConfig();
+
+    const divergedEntity = before.entities[0];
+    const divergedName = `${divergedEntity.name}-DIVERGED`;
+
+    const bad: ConfigBundle = {
+      ...before,
+      entities: before.entities.map((e) => (e.code === divergedEntity.code ? { ...e, name: divergedName } : e)),
+      exportSettings: {
+        activeExportTarget: "sage-intacct",
+        exportConfig: JSON.stringify({ "sage-intacct": { billNoTemplate: "{YYYYMMDD}-EXP" } }),
+      },
+    };
+
+    await expect(importConfig(admin.id, bad)).rejects.toThrow(/template must contain \{SEQ\}/);
+
+    // Nothing applied (transaction rolled back): the pre-failure entity write did not stick.
+    const after = await exportConfig();
+    expect(after.entities.find((e) => e.code === divergedEntity.code)?.name).toBe(divergedEntity.name);
+  });
+
+  it("accepts (persists) a bundle whose sage-intacct billNoTemplate is valid", async () => {
+    const admin = await mkUser("fix2-import-good");
+    const before = await exportConfig();
+
+    const good: ConfigBundle = {
+      ...before,
+      exportSettings: {
+        activeExportTarget: "sage-intacct",
+        exportConfig: JSON.stringify({ "sage-intacct": { billNoTemplate: "{YYYYMMDD}-{SEQ}-EXP" } }),
+      },
+    };
+
+    await importConfig(admin.id, good);
+    const after = await exportConfig();
+    expect(JSON.parse(after.exportSettings.exportConfig)["sage-intacct"].billNoTemplate).toBe("{YYYYMMDD}-{SEQ}-EXP");
+  });
+
   it("rejects a bundle with two entities marked isDefault, applying nothing", async () => {
     const admin = await mkUser("rt3");
     const before = await exportConfig();

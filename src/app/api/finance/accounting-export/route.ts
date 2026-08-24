@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
     targetId === "sage-intacct" ? getExportConfig(settings)["sage-intacct"] : resolveGenericConfig(settings, targetId);
 
   try {
-    const result = await adapter.build(data.reportIds, { settings, config, actorId: actor.id, reexport });
+    const result = await adapter.build(data.reportIds, { settings, config, actorId: actor.id, reexport, targetId });
     return new NextResponse(result.content, {
       status: 200,
       headers: {

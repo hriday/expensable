@@ -8,7 +8,9 @@ vi.mock("@/auth", () => ({
 }));
 
 import { auth } from "@/auth";
-import { GET } from "@/app/api/finance/sage/route";
+// Retargeted from the deleted /api/finance/sage back-compat shim to the canonical
+// accounting-export route it used to re-export (the GET list endpoint is unchanged).
+import { GET } from "@/app/api/finance/accounting-export/route";
 
 const mockedAuth = vi.mocked(auth);
 const db = new PrismaClient();
@@ -36,11 +38,12 @@ async function mkEntity(tag: string) {
   return db.entity.create({ data: { name: `fsl-entity-${tag}-${Date.now()}-${Math.random()}`, code: uniqueCode("FE") } });
 }
 
-// Plan 18 Task 2: the sage list route (src/app/api/finance/sage/route.ts) gains per-report
-// distinct entity codes, needed by SageExport.tsx's entity chips (single entity -> plain
-// chip, more than one -> the "mixed" amber treatment) - extended the existing receipts
-// select rather than adding a second query (no N+1), verified here at the route level.
-describe("GET /api/finance/sage: entityCodes (Plan 18 Task 2)", () => {
+// Plan 18 Task 2: the accounting-export list route (src/app/api/finance/accounting-export/
+// route.ts) gains per-report distinct entity codes, needed by the export UI's entity chips
+// (single entity -> plain chip, more than one -> the "mixed" amber treatment) - extended the
+// existing receipts select rather than adding a second query (no N+1), verified here at the
+// route level.
+describe("GET /api/finance/accounting-export: entityCodes (Plan 18 Task 2)", () => {
   it("a report whose receipts are all on ONE entity: entityCodes is a single-element array", async () => {
     mockedAuth.mockResolvedValue(session("FINANCE") as never);
     const owner = await mkUser("single-entity");

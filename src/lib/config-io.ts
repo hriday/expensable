@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { getSettings, setSettingTx, type SettingKey } from "@/lib/settings";
+import { EXPORT_TARGET_IDS, type ExportTargetId } from "@/lib/export/targets";
+import { resolveAdapter } from "@/lib/export/registry";
 
 // Bumped 1 -> 2 (Spec E Task 3, de-Sage-ify export settings): the bundle's `sage` section
 // (locationId/deptId/taxDetailTaxable/taxDetailExempt/billNoTemplate) is replaced by
@@ -118,6 +120,37 @@ export async function importConfig(
     throw new Error(`invalid config bundle: exactly one entity must be the default (found ${defaultEntities.length} marked isDefault)`);
   }
   const defaultEntityCode = defaultEntities[0].code;
+
+  // Deep-validate every export target's config slice via its own adapter BEFORE persisting
+  // anything (parity with /api/finance/rules and /api/admin/settings). A hand-edited or
+  // legacy bundle must not smuggle in an invalid target config that only shape-validation
+  // would have let through — the load-bearing case is a Sage billNoTemplate missing {SEQ},
+  // which renders an identical sageBillNo for every report and collides on the sageBillNo
+  // @unique the moment finance actually exports. Rejecting here fails the whole import (no
+  // partial write) with a message naming the target and field. The (adapter-trimmed) config
+  // is re-serialized so stored values match the live-edit path's trimming.
+  if (b.exportSettings.exportConfig !== "") {
+    let exportConfigObj: unknown;
+    try {
+      exportConfigObj = JSON.parse(b.exportSettings.exportConfig);
+    } catch {
+      throw new Error("invalid config bundle: exportConfig is not valid JSON");
+    }
+    if (exportConfigObj === null || typeof exportConfigObj !== "object" || Array.isArray(exportConfigObj)) {
+      throw new Error("invalid config bundle: exportConfig must be a JSON object keyed by export target id");
+    }
+    for (const [targetId, slice] of Object.entries(exportConfigObj as Record<string, unknown>)) {
+      if (!(EXPORT_TARGET_IDS as readonly string[]).includes(targetId)) {
+        throw new Error(`invalid config bundle: unknown export target id "${targetId}" in exportConfig`);
+      }
+      try {
+        resolveAdapter(targetId as ExportTargetId).validateConfig(slice);
+      } catch (e) {
+        throw new Error(`invalid config bundle: exportConfig.${targetId}: ${(e as Error).message}`);
+      }
+    }
+    b.exportSettings.exportConfig = JSON.stringify(exportConfigObj);
+  }
 
   // Flatten the bundle's settings sections into a key/value list up front. "" is the bundle's
   // null-sentinel for every setting (see SETTING_MAP) — skip it here rather than writing it

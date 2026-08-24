@@ -105,6 +105,8 @@ model User {
   bankingInfo          BankingInfo?
   archiveBundles       ArchiveBundle[]
   alternateEmails      UserEmail[]
+  accountingConnections AccountingConnection[]
+  accountingExportRefs  AccountingExportRef[]
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
 
@@ -269,6 +271,7 @@ model ExpenseReport {
   firstApprovedBy   User?        @relation("FirstApproved", fields: [firstApprovedById], references: [id])
   firstApprovedAt   DateTime?
   receipts          Receipt[]
+  accountingExportRefs AccountingExportRef[]
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
@@ -449,4 +452,46 @@ model Job {
   createdAt    DateTime  @default(now())
 
   @@index([queue, state, runAt])
+}
+
+// QuickBooks Online live connector (2026-08-24 spec). One live OAuth connection per
+// (provider, realmId) — v1 is single-connection but the model allows more later.
+// accessToken/refreshToken are stored AES-256-GCM encrypted (APP_ENCRYPTION_KEY), never
+// plaintext/logged — see src/lib/integrations/oauth.ts (later task).
+model AccountingConnection {
+  id               String    @id @default(cuid())
+  provider         String // "quickbooks"
+  realmId          String // QBO company id
+  accessToken      String // encrypted
+  refreshToken     String // encrypted
+  accessExpiresAt  DateTime
+  refreshExpiresAt DateTime?
+  status           String // "connected" | "expired" | "disconnected"
+  connectedById    String?
+  connectedBy      User?     @relation(fields: [connectedById], references: [id])
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([provider, realmId])
+}
+
+// Idempotency + "posted" record for a report pushed to a live accounting provider
+// (§3 of the spec). One row per (reportId, provider); a second post attempt for the same
+// report+provider hits the unique constraint instead of creating a duplicate Bill.
+model AccountingExportRef {
+  id           String        @id @default(cuid())
+  reportId     String
+  report       ExpenseReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  provider     String
+  realmId      String
+  externalId   String // QBO Bill Id
+  externalType String // "Bill"
+  syncToken    String
+  status       String // "posted" | "voided"
+  postedById   String?
+  postedBy     User?         @relation(fields: [postedById], references: [id])
+  postedAt     DateTime      @default(now())
+
+  @@unique([reportId, provider])
+  @@index([provider, realmId, externalId])
 }

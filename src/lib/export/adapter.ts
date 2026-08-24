@@ -24,6 +24,16 @@ export interface ExportResult {
 export interface ExportContext {
   settings: Settings;
   config: unknown;
+  // The acting FINANCE/ADMIN user who triggered this export. Threaded through by the
+  // export-dispatch route (Spec E Task 8) so an adapter with an audit/side-effect path (Sage:
+  // buildSageExport's "exported by" audit rows + self-dealing guard) can attribute the action.
+  // Adapters with no audit hook (generic CSV) simply ignore it. Affects DB side-effects only,
+  // never the exported file's bytes.
+  actorId: string;
+  // true = re-download an already-exported set without re-stamping exportedAt (the Sage
+  // adapter forwards this to buildSageExport). Generic CSV ignores it (its stamp is already
+  // idempotent via `exportedAt: null` in the WHERE).
+  reexport: boolean;
 }
 
 // Declarative UI descriptor for one field of an adapter's config form — lets the settings

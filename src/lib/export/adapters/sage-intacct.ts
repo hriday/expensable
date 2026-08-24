@@ -149,8 +149,11 @@ function validateConfig(config: unknown): void {
   }
 }
 
-async function build(reportIds: string[], _ctx: ExportContext): Promise<ExportResult> {
-  const { csv } = await buildSageExport(reportIds);
+async function build(reportIds: string[], ctx: ExportContext): Promise<ExportResult> {
+  // ctx.actorId drives the "exported by" audit + self-dealing guard inside buildSageExport;
+  // ctx.reexport re-downloads without re-stamping. Neither changes the CSV bytes — the golden
+  // guard (tests/db/sage-adapter-golden.test.ts) still holds.
+  const { csv } = await buildSageExport(reportIds, { reexport: ctx.reexport, actorId: ctx.actorId });
   return {
     filename: `sage-intacct-${ymdCompact(new Date())}.csv`,
     mimeType: "text/csv",

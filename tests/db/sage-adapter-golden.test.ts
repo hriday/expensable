@@ -133,7 +133,12 @@ describe("sageIntacctAdapter.build: byte-identical to buildSageExport", () => {
     const reportIds = [report1.id, report2.id];
 
     // First (and only) call to buildSageExport for these ids goes through the adapter.
-    const result = await sageIntacctAdapter.build(reportIds, { settings: await getSettings(), config: undefined });
+    const result = await sageIntacctAdapter.build(reportIds, {
+      settings: await getSettings(),
+      config: undefined,
+      actorId: admin.id,
+      reexport: false,
+    });
     expect(result.mimeType).toBe("text/csv");
     expect(result.filename).toMatch(/^sage-intacct-\d{8}\.csv$/);
 
@@ -163,6 +168,7 @@ describe("sageIntacctAdapter.build: byte-identical to buildSageExport", () => {
   it("a plain single-report fixture (no tax, no custom config) also round-trips byte-for-byte", async () => {
     const category = await mkCategory("golden-plain", "6100");
     const owner = await mkUser("golden-plain-owner");
+    const actor = await mkUser("golden-plain-actor", Role.FINANCE);
     const report = await db.expenseReport.create({
       data: {
         name: `Golden Plain Trip ${Math.random()}`,
@@ -186,7 +192,12 @@ describe("sageIntacctAdapter.build: byte-identical to buildSageExport", () => {
       },
     });
 
-    const result = await sageIntacctAdapter.build([report.id], { settings: await getSettings(), config: undefined });
+    const result = await sageIntacctAdapter.build([report.id], {
+      settings: await getSettings(),
+      config: undefined,
+      actorId: actor.id,
+      reexport: false,
+    });
     const { csv: reexportCsv } = await buildSageExport([report.id], { reexport: true });
     expect(result.content).toBe(reexportCsv);
   });

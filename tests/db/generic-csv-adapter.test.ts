@@ -70,11 +70,18 @@ describe("genericCsvAdapter.build", () => {
       filenameTemplate: "generic-{YYYYMMDD}.csv",
     };
 
-    const result = await genericCsvAdapter.build([report.id], { settings: await getSettings(), config });
+    const result = await genericCsvAdapter.build([report.id], {
+      settings: await getSettings(),
+      config,
+      actorId: owner.id,
+      reexport: false,
+    });
 
     expect(result.mimeType).toBe("text/csv");
     expect(result.filename).toMatch(/^generic-\d{8}\.csv$/);
-    expect(result.content).toBe("Vendor,Amount\r\nGeneric Merchant,42.00\r\n");
+    // buildGenericCsv prepends a UTF-8 BOM (same convention as src/lib/csv.ts) so Excel opens
+    // the file with the right encoding.
+    expect(result.content).toBe("﻿Vendor,Amount\r\nGeneric Merchant,42.00\r\n");
 
     const refreshed = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
     expect(refreshed.exportedAt).not.toBeNull();
@@ -116,7 +123,12 @@ describe("genericCsvAdapter.build", () => {
       filenameTemplate: "generic-{YYYYMMDD}.csv",
     };
 
-    await genericCsvAdapter.build([report.id], { settings: await getSettings(), config });
+    await genericCsvAdapter.build([report.id], {
+      settings: await getSettings(),
+      config,
+      actorId: owner.id,
+      reexport: false,
+    });
 
     const refreshed = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
     expect(refreshed.exportedAt?.toISOString()).toBe("2031-07-02T01:00:00.000Z");

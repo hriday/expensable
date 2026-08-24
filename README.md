@@ -16,7 +16,7 @@
 - **Reads receipts for you** — snap or forward one; it extracts the merchant, date, amounts, tax, and currency and suggests a category.
 - **Handles multiple currencies** — foreign receipts convert to your home currency, with the rate recorded.
 - **Routes approvals** — auto-approve small reports, single sign-off, or two-person approval, with escalation.
-- **Exports to your books** — a clean batch for your accounting system (Sage Intacct today; a configurable CSV and more targets in progress).
+- **Exports to your books** — a clean batch for your accounting system: Sage Intacct out of the box, plus a configurable CSV engine with QuickBooks/Xero/NetSuite presets.
 - **Takes receipts from anywhere** — web upload, email-to-inbox, or SMS.
 
 A fresh install ships with **no company data** — you import your own categories, entities, and approval rules from **Admin → Configuration**.
@@ -24,6 +24,17 @@ A fresh install ships with **no company data** — you import your own categorie
 ## Try it locally
 
 You need **Node.js 22** and **Postgres 16**. Redis is **optional** — without it, background jobs run on a Postgres-backed queue.
+
+Fastest path — the install script checks your Node/Postgres versions, writes a `.env` with a generated secret, and runs the migrations for you (point `DATABASE_URL` at a running Postgres 16 first, e.g. via the `docker compose` line below):
+
+```bash
+git clone https://github.com/hriday/expensable && cd expensable
+docker compose -f docker-compose.dev.yml up -d    # postgres (+ redis) for local dev
+./scripts/install.sh
+npm run dev                                        # → http://localhost:3000
+```
+
+Or set it up by hand:
 
 ```bash
 git clone https://github.com/hriday/expensable && cd expensable

@@ -634,97 +634,122 @@ so a delete racing a concurrent approval loses with /locked/ (409) and
 rolls back entirely. Missing-vs-not-yours are indistinguishable ("not
 found", 404). `APPROVED` reports remain permanent for everyone.
 
-## 6. Sage export & payment
+## 6. Accounting export & payment
 
-Finance periodically exports approved reports to Sage Intacct as a CSV,
-then marks them paid once the bank run completes. Both the export stamp
-and the paid flag are atomic conditional updates guarding against
+Finance periodically exports approved reports to an accounting system as a
+downloadable file, then marks them paid once the bank run completes.
+Export is a **pluggable adapter model** — Sage Intacct, a configurable CSV
+engine (with QuickBooks/Xero/NetSuite/custom-CSV presets), or any future
+target, all dispatched through one route by whichever target is currently
+active. Sage Intacct is the default target and the most fully-worked
+example (its own bespoke CSV shape, BILL_NO sequencing, tax-detail
+mapping), so it's the worked example below — see
+[`docs/accounting-export.md`](./accounting-export.md) for the full adapter
+reference, the generic-CSV engine, and the other targets. Both the export
+stamp and the paid flag are atomic conditional updates guarding against
 concurrent double-export/double-pay.
 
 ```mermaid
 sequenceDiagram
     participant Finance
-    participant API as Sage + Paid API
-    participant Lib as sage.ts / payments.ts
+    participant API as Accounting-export + Paid API
+    participant Lib as export adapter (sage.ts for Sage) / payments.ts
     participant DB as Postgres
-    participant Sage as Sage Intacct (offline import)
+    participant Ext as Accounting system (offline import)
 
-    Finance->>API: GET /api/finance/sage (APPROVED, sageExportedAt=null)
+    Finance->>API: GET /api/finance/accounting-export (APPROVED, exportedAt=null)
     API->>DB: list exportable reports
-    Finance->>API: POST /api/finance/sage {reportIds}
-    API->>Lib: buildSageExport(reportIds)
-    Lib->>DB: updateMany WHERE sageExportedAt=null -> stamp [atomic]
-    Lib->>DB: assign BILL_NO (template + next seq for today) [atomic]
-    Lib-->>Finance: 56-column CSV download
-    Finance->>Sage: import CSV (offline, out-of-band)
+    Finance->>API: POST /api/finance/accounting-export {reportIds}
+    API->>Lib: activeAdapter(settings).build(reportIds, ctx)
+    Lib->>DB: updateMany WHERE exportedAt=null -> stamp [atomic]
+    Lib->>DB: (Sage only) assign BILL_NO (template + next seq for today) [atomic]
+    Lib-->>Finance: file download (CSV)
+    Finance->>Ext: import file (offline, out-of-band)
     Finance->>API: PATCH /api/finance/reports/[id]/paid
     API->>Lib: setReportPaid
     Lib->>DB: updateMany WHERE APPROVED AND exported AND paidAt=null [atomic]
     Lib->>DB: AuditLog report.paid
 ```
 
-1. `GET /api/finance/sage` (`src/app/api/finance/sage/route.ts`) lists
-   reports by `sageExportedAt` — exportable (`status: APPROVED,
-   sageExportedAt: null`) vs. already-exported. Note: this route is
-   distinct from `GET /api/finance/export`, which is the unrelated
-   general finance receipt-level CSV export (16 columns, driven by
-   `parseFinanceFilters`) covered in Flow 7 — don't conflate the two.
-2. Finance selects reports in `SageExport.tsx` and `POST
-   /api/finance/sage` → `buildSageExport(reportIds, {reexport, actorId})`
-   (`src/lib/sage.ts`). It throws (message-matched by the route/UI):
-   `/not approved/` if any id is missing or not `APPROVED`;
+1. `GET /api/finance/accounting-export`
+   (`src/app/api/finance/accounting-export/route.ts`) lists reports by
+   `exportedAt` (formerly `sageExportedAt`) — exportable (`status:
+   APPROVED, exportedAt: null`) vs. already-exported, regardless of which
+   target is active. Note: this route is distinct from `GET
+   /api/finance/export`, which is the unrelated general finance
+   receipt-level CSV export (16 columns, driven by `parseFinanceFilters`)
+   covered in Flow 7 — don't conflate the two. (`/api/finance/sage` and
+   `/finance/sage` still work as thin back-compat shims/redirects to the
+   current route and page.)
+2. Finance picks the active target on `/finance/export`
+   (`ExportView.tsx`, `POST /api/finance/export-target`), selects reports,
+   and `POST /api/finance/accounting-export` resolves the active adapter
+   (`resolveAdapter`/`activeAdapter`, `src/lib/export/registry.ts`) and
+   calls its `build(reportIds, { settings, config, actorId, reexport })`.
+   For Sage Intacct, that adapter wraps `buildSageExport(reportIds,
+   {reexport, actorId})` (`src/lib/sage.ts`), which throws
+   (message-matched by the route/UI): `/not approved/` if any id is
+   missing or not `APPROVED`; `/cannot export your own report/` if the
+   acting FINANCE/ADMIN user owns one of the reports (self-dealing guard);
    `/already exported/` on a pre-check hit for a non-reexport request;
-   `/missing sage code/` if a filed receipt's category has no
-   `sageCode`; `/inactive entity/` if any receipt's entity is inactive
-   or missing its code (the error names the entity); `/tax exceeds/`
-   (Plan 18) if any receipt's CAD tax total exceeds its own CAD amount —
-   net `AMOUNT` would go negative, always a data-entry error, named by
-   merchant + report; `/sage tax detail/` (Plan 18) if any line is taxed
-   and `sageTaxDetailTaxable` isn't configured (the "Export settings"
-   card, below — surfaced on both Admin → Sage dimensions and
-   Finance → Approval rules). All checks run before any row is
-   built or stamped, so a blocked export never produces a partial file.
-   The old `/missing sage settings/` error is gone — `LOCATION_ID` and
-   `DEPT_ID` are per-line dimensions now, not global settings (below).
-   `SageExport.tsx` also shows each report's distinct entity codes as a
-   chip (a "mixed" amber chip when receipts span more than one) and
-   links the report name to `/reports/[id]`, so finance can reassign a
-   receipt before exporting without leaving the export screen.
-3. **Atomic export stamp** (skipped entirely when `reexport: true`):
+   `/missing sage code/` if a filed receipt's category has no `glCode`
+   (the error text itself still says "sage code" — a holdover from before
+   the field was renamed); `/inactive entity/` if any receipt's entity is
+   inactive or missing its code (the error names the entity); `/tax
+   exceeds/` (Plan 18) if any receipt's CAD tax total exceeds its own CAD
+   amount — net `AMOUNT` would go negative, always a data-entry error,
+   named by merchant + report; `/sage tax detail/` (Plan 18) if any line
+   is taxed and the taxable tax-detail name isn't configured (the "Export
+   settings" card, surfaced on both Admin → Sage dimensions and Finance →
+   Export settings — see `docs/accounting-export.md`). All checks run
+   before any row is built or stamped, so a blocked export never produces
+   a partial file. `LOCATION_ID` and `DEPT_ID` are per-line dimensions,
+   not global settings (below). `ExportView.tsx` also shows each report's
+   distinct entity codes as a chip (a "mixed" amber chip when receipts
+   span more than one) and links the report name to `/reports/[id]`, so
+   finance can reassign a receipt before exporting without leaving the
+   export screen. The generic-CSV targets (QuickBooks/Xero/NetSuite/
+   custom-CSV) instead build from the shared `loadExportRows` loader and a
+   config-driven column mapper — see `docs/accounting-export.md` for that
+   path; they don't share Sage's self-dealing/already-exported/tax
+   validations.
+3. **Atomic export stamp** (Sage; skipped entirely when `reexport: true`):
    `tx.expenseReport.updateMany({ where: { id: {in: reportIds},
-   sageExportedAt: null }, data: { sageExportedAt: new Date() } })`; if
+   exportedAt: null }, data: { exportedAt: new Date() } })`; if
    `count !== reportIds.length`, throws `"report(s) already exported:
-   lost the race to a concurrent export"`.
-4. **BILL_NO (Plan 20, revised mid-flight to be finance-customizable)**
-   is assigned once per report, immediately after the stamp guard
-   succeeds and only for reports that don't already have one — a
-   report that loses the stamp race is never assigned a sequence slot.
-   The number is rendered from a template, `sageBillNoTemplate`
-   (Admin → Sage dimensions and Finance → Approval rules both surface
-   the same "Export settings" card, saving through
-   `POST /api/finance/rules`), with two tokens: `{YYYYMMDD}` (the
-   UTC export day) and `{SEQ}` (that day's zero-padded, 3-digit,
-   0-based sequence number). The default, used whenever the setting is
-   unset, is `{YYYYMMDD}-{SEQ}-EXP` — e.g. the first bill exported on
-   2026-08-11 is `20260811-000-EXP`. Validation (`setSetting` in
-   `src/lib/settings.ts`) requires `{SEQ}` to be present, restricts any
-   literal text outside the tokens to `A-Za-z0-9._/-` and space, caps
-   the rendered length at 40 characters, and rejects unknown `{...}`
-   tokens — every validation error matches `/template/`. The sequence
-   itself is stored structurally, not parsed back out of the rendered
-   string (a template change would make that ambiguous): each report
-   gets `sageBillDate` (the UTC `YYYYMMDD` at assignment) and
-   `sageBillSeq` (that day's sequence, starting at 0), and the next
-   report's seq is `max(sageBillSeq) + 1` across all reports sharing
-   today's `sageBillDate`. Changing the template mid-day continues the
-   day's sequence unbroken — it only changes how future numbers
-   render, not the counter. Once assigned, `sageBillNo` is
-   **immutable**: a reexport reuses the stored value verbatim, even if
-   the template has since changed, because Sage merges bills on a
-   `BILL_NO` collision and a re-rendered value could silently merge
-   into the wrong bill. A report exported before this column existed
-   gets its `sageBillDate`/`sageBillSeq`/`sageBillNo` assigned lazily,
-   on its next re-download ("backfill-on-touch"). Both
+   lost the race to a concurrent export"`. (The generic-CSV adapter uses a
+   looser, no-throw version of the same idempotent stamp — see
+   `docs/accounting-export.md` Section 7.)
+4. **BILL_NO (Sage only; Plan 20, revised mid-flight to be
+   finance-customizable)** is assigned once per report, immediately after
+   the stamp guard succeeds and only for reports that don't already have
+   one — a report that loses the stamp race is never assigned a sequence
+   slot. The number is rendered from a template, `billNoTemplate`
+   (stored in `exportConfig["sage-intacct"]`; Admin → Sage dimensions and
+   Finance → Export settings both surface the same "Export settings"
+   card, saving through `POST /api/finance/rules`), with two tokens:
+   `{YYYYMMDD}` (the UTC export day) and `{SEQ}` (that day's zero-padded,
+   3-digit, 0-based sequence number). The default, used whenever the
+   setting is unset, is `{YYYYMMDD}-{SEQ}-EXP` — e.g. the first bill
+   exported on 2026-08-11 is `20260811-000-EXP`. Validation (the Sage
+   adapter's `validateConfig`, `src/lib/export/adapters/sage-intacct.ts`)
+   requires `{SEQ}` to be present, restricts any literal text outside the
+   tokens to `A-Za-z0-9._/-` and space, caps the rendered length at 40
+   characters, and rejects unknown `{...}` tokens — every validation
+   error matches `/template/`. The sequence itself is stored structurally,
+   not parsed back out of the rendered string (a template change would
+   make that ambiguous): each report gets `sageBillDate` (the UTC
+   `YYYYMMDD` at assignment) and `sageBillSeq` (that day's sequence,
+   starting at 0), and the next report's seq is `max(sageBillSeq) + 1`
+   across all reports sharing today's `sageBillDate`. Changing the
+   template mid-day continues the day's sequence unbroken — it only
+   changes how future numbers render, not the counter. Once assigned,
+   `sageBillNo` is **immutable**: a reexport reuses the stored value
+   verbatim, even if the template has since changed, because Sage merges
+   bills on a `BILL_NO` collision and a re-rendered value could silently
+   merge into the wrong bill. A report exported before this column
+   existed gets its `sageBillDate`/`sageBillSeq`/`sageBillNo` assigned
+   lazily, on its next re-download ("backfill-on-touch"). Both
    `sageBillNo` (`@unique`) and `(sageBillDate, sageBillSeq)`
    (`@@unique`) are enforced at the DB level as independent race
    backstops; if a concurrent export wins one of those uniqueness
@@ -739,23 +764,28 @@ sequenceDiagram
    `DEPT_ID` is the receipt *owner's* department code
    (`User.departmentId` → `Department`), rendered as an empty string
    when the owner has none — Sage treats it as optional, so a missing
-   department never blocks an export. Finance/admin can move any
-   receipt to another entity regardless of status via the entity
-   control on the report page (`PATCH /api/receipts/[id]/entity` →
-   `reassignReceiptEntity`, `src/lib/reassign-entity.ts`): owner and
-   approver are excluded (entity is a finance dimension), the flip is
-   an atomic conditional `updateMany` on the current entity, and the
-   `receipt.reassign_entity` audit row records from/to plus a
-   `postExport` flag so re-dimensioning after an export is visible.
-   Entities and departments themselves are managed in Admin → Sage
-   dimensions (Flow 9 covers roles; `src/lib/dimensions.ts` enforces
-   the exactly-one-default-entity invariant server-side).
+   department never blocks an export. The Sage adapter's `configSchema`
+   also lists `locationId`/`deptId` fields, but they're reserved/inert —
+   shown disabled in the settings UI — for a future global fallback; the
+   per-receipt/per-owner values above are what actually export today.
+   Finance/admin can move any receipt to another entity regardless of
+   status via the entity control on the report page (`PATCH
+   /api/receipts/[id]/entity` → `reassignReceiptEntity`,
+   `src/lib/reassign-entity.ts`): owner and approver are excluded (entity
+   is a finance dimension), the flip is an atomic conditional `updateMany`
+   on the current entity, and the `receipt.reassign_entity` audit row
+   records from/to plus a `postExport` flag so re-dimensioning after an
+   export is visible. Entities and departments themselves are managed in
+   Admin → Sage dimensions (Flow 9 covers roles; `src/lib/dimensions.ts`
+   enforces the exactly-one-default-entity invariant server-side); the
+   same `entity.code`/`department.code` values also feed the generic-CSV
+   targets' optional `entity`/`department` columns.
 6. `toCsv(rows, SAGE_COLUMNS)` renders the file against `SAGE_HEADER`
    (`src/lib/sage.ts`) — confirmed exactly **56 columns**, sourced from
    the Sage Intacct AP Expense Import template. Finance downloads the
    CSV and imports it into Sage out-of-band; there's no live API call to
    Sage. A `reexport: true` run skips the stamp+guard (repeatable, since
-   it never mutates `sageExportedAt`) and audits `report.sage_reexport`
+   it never mutates `exportedAt`) and audits `report.sage_reexport`
    instead of `report.sage_export`.
 7. **Tax columns (Plan 18)** — user: "in the export there's no tax?
    That's the issue." Every line now carries a full tax trio instead of
@@ -767,22 +797,23 @@ sequenceDiagram
    `"GST Exempt Purchase"`-default) *exempt* name. `AMOUNT` switched
    from gross to **net** (`round2(receiptCadAmount − taxCadTotal)`) — a
    tip is not tax and stays in the net amount. The two names are
-   `sageTaxDetailTaxable`/`sageTaxDetailExempt`, plain non-empty
-   `AppSetting` strings (not the `""`-clears-it sentinel other threshold
-   settings use) configured on Admin → Sage dimensions' "Export
-   settings" card — the exempt name is optional (defaults), the taxable
-   name is required as soon as any line is actually taxed (see the
-   `/sage tax detail/` error above); an all-exempt export never needs
-   it.
+   `taxDetailTaxable`/`taxDetailExempt` (formerly the standalone
+   `sageTaxDetailTaxable`/`sageTaxDetailExempt` `AppSetting` keys; now
+   fields inside `exportConfig["sage-intacct"]`) configured on Admin →
+   Sage dimensions' or Finance → Export settings' "Export settings" card
+   — the exempt name is optional (defaults), the taxable name is required
+   as soon as any line is actually taxed (see the `/sage tax detail/`
+   error above); an all-exempt export never needs it.
 8. `PATCH /api/finance/reports/[id]/paid` → `setReportPaid(actor.id, id,
    paid)` (`src/lib/payments.ts`). Marking paid: `tx.expenseReport.
-   updateMany({ where: { id, status: APPROVED, sageExportedAt: {not:
+   updateMany({ where: { id, status: APPROVED, exportedAt: {not:
    null}, paidAt: null }, data: { paidAt: new Date(), paidById: actorId
    } })`; `count !== 1` throws an eligibility error — this single WHERE
    guard collapses "not approved," "not yet exported," and "already
    paid" into one message, and also serves as the double-pay race guard.
    Unmarking paid is the mirror: `where: { id, paidAt: {not: null} },
-   data: { paidAt: null, paidById: null }`.
+   data: { paidAt: null, paidById: null }`. This applies regardless of
+   which target a report was exported to.
 9. Both directions audit in the same transaction: `report.paid` /
    `report.unpaid`.
 

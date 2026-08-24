@@ -460,8 +460,9 @@ QST, US sales tax, VAT, or other), with a reclaimability flag and both
 original-currency and CAD amounts.
 
 **ExpenseReport.** A submittable bundle of receipts with a status
-lifecycle (`DRAFT` → `SUBMITTED` → `APPROVED`/`REJECTED`), plus Sage-export
-and paid-tracking timestamps, and nullable first-approval fields
+lifecycle (`DRAFT` → `SUBMITTED` → `APPROVED`/`REJECTED`), plus
+accounting-export (`exportedAt`) and paid-tracking timestamps, and nullable
+first-approval fields
 (`firstApprovedById/At`) used by the dual-approval rule — set while a
 report over the `dualApproveThresholdCad` setting awaits its second,
 distinct approval. Owners may delete a non-`APPROVED` report (receipts
@@ -478,7 +479,11 @@ distinguishable.
 
 **Category.** Admin/finance-maintained expense categories; the
 description is fed into the Claude scan prompt to improve auto-assignment,
-and `sageCode` maps to the Sage export's account number.
+and `glCode` (formerly `sageCode`) is the GL/account code an accounting
+export writes for that category — see
+[`docs/accounting-export.md`](./accounting-export.md) (accounting export
+is a pluggable adapter model — Sage Intacct, a configurable CSV, and
+presets for a few other products — not Sage-only).
 
 **Entity.** A corporate entity (admin-managed in Admin → Sage
 dimensions): unique name and code (the Sage `LOCATION_ID`), an active
@@ -507,7 +512,9 @@ equivalent table.
 phone number to a user.
 
 **AppSetting.** A free-form, allow-listed key/value store (QC-registration
-toggle, brand color overrides, approval-rule values; the legacy
+toggle, brand color overrides, approval-rule values, `activeExportTarget` +
+`exportConfig` for the accounting-export adapter model — see
+[`docs/accounting-export.md`](./accounting-export.md); the legacy
 `sageLocationId`/`sageDeptId` keys remain readable but are superseded by
 the per-receipt Entity / per-user Department dimensions above).
 

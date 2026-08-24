@@ -11,7 +11,7 @@ export default async function AdminPage() {
           Users — assign roles and managers
         </Link>
         <Link href="/admin/categories" className="text-brand-link hover:opacity-80">
-          Categories — manage expense categories and Sage codes
+          Categories — manage expense categories and GL codes
         </Link>
         <Link href="/admin/dimensions" className="text-brand-link hover:opacity-80">
           Sage dimensions — entities (LOCATION_ID) and departments (DEPT_ID)

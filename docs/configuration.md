@@ -31,14 +31,21 @@ maintain a chart of accounts in a spreadsheet.
 
 The JSON bundle covers:
 
-- **Categories** — name, description, Sage GL code, active flag.
-- **Entities** — Sage `LOCATION_ID` code, name, which one is the
+- **Categories** — name, description, GL code (`Category.glCode`), active
+  flag.
+- **Entities** — Sage `LOCATION_ID`-style code, name, which one is the
   default, active flag.
-- **Departments** — Sage `DEPT_ID` code, name, active flag.
+- **Departments** — Sage `DEPT_ID`-style code, name, active flag.
 - **Home currency.**
-- **Sage export settings** — location/department defaults, taxable
-  and tax-exempt tax-detail codes, and the export-day `BILL_NO`
-  sequence template.
+- **Export settings** (`exportSettings`) — which accounting target is
+  active (`activeExportTarget`) and that target's own configuration
+  (`exportConfig`, a JSON blob keyed by target id — for Sage Intacct:
+  location/department defaults, taxable and tax-exempt tax-detail codes,
+  and the export-day `BILL_NO` sequence template; for a CSV target: its
+  column mapping and format controls). See
+  [`docs/accounting-export.md`](./accounting-export.md) for the full
+  reference — accounting export is a pluggable adapter model, not
+  Sage-only.
 - **Approval-rule thresholds** — auto-approve threshold, escalation
   days, dual-approval threshold.
 - **Brand colors** — primary, primary-foreground, accent, surface.
@@ -49,30 +56,32 @@ The JSON bundle covers:
 | --- | --- |
 | **Export configuration (JSON)** | Downloads the full bundle above as `config-export-<date>.json`. Use it to back up an instance's configuration, or to carry it into a new instance. |
 | **Import configuration (JSON)** | Uploads a bundle in the same shape (an earlier export, or hand-written) and upserts it into the database. |
-| **Export categories (CSV)** | Downloads just the categories chart-of-accounts as `categories-<date>.csv` (columns: `name`, `description`, `sageCode`, `active`), for editing in a spreadsheet. |
+| **Export categories (CSV)** | Downloads just the categories chart-of-accounts as `categories-<date>.csv` (columns: `name`, `description`, `glCode`, `active`), for editing in a spreadsheet. |
 | **Import categories (CSV)** | Uploads a CSV in that same shape and upserts categories. Touches only categories — entities, departments, and settings are left unchanged. |
 
 ### Example: category CSV
 
 ```csv
-name,description,sageCode,active
+name,description,glCode,active
 Meals,Meals and entertainment,6100,true
 Travel,"Flights, hotels, ground transport",6200,true
 Office Supplies,General office supplies,6300,true
 ```
 
+(A CSV or JSON bundle exported before the `sageCode` → `glCode` rename
+still imports cleanly — a legacy `sageCode` column/key is accepted as a
+fallback for `glCode` on import; a fresh export always emits `glCode`
+only.)
+
 ### Example: config bundle (abridged)
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "general": { "homeCurrency": "USD", "qcRegistered": "" },
-  "sage": {
-    "locationId": "100",
-    "deptId": "10",
-    "taxDetailTaxable": "GST-TAXABLE",
-    "taxDetailExempt": "GST-EXEMPT",
-    "billNoTemplate": "{YYYYMMDD}-{SEQ}-EXP"
+  "exportSettings": {
+    "activeExportTarget": "sage-intacct",
+    "exportConfig": "{\"sage-intacct\":{\"locationId\":\"100\",\"deptId\":\"10\",\"taxDetailTaxable\":\"GST-TAXABLE\",\"taxDetailExempt\":\"GST-EXEMPT\",\"billNoTemplate\":\"{YYYYMMDD}-{SEQ}-EXP\"}}"
   },
   "rules": {
     "autoApproveThresholdCad": "50",
@@ -94,11 +103,20 @@ Office Supplies,General office supplies,6300,true
     { "code": "20", "name": "Sales", "active": true }
   ],
   "categories": [
-    { "name": "Meals", "description": "Meals and entertainment", "sageCode": "6100", "active": true },
-    { "name": "Travel", "description": "Flights, hotels, ground transport", "sageCode": "6200", "active": true }
+    { "name": "Meals", "description": "Meals and entertainment", "glCode": "6100", "active": true },
+    { "name": "Travel", "description": "Flights, hotels, ground transport", "glCode": "6200", "active": true }
   ]
 }
 ```
+
+`exportConfig` is stored as a JSON **string** (it's a raw `AppSetting`
+value under the hood), keyed by export target id — the example above
+configures Sage Intacct only; a CSV target's slice would instead carry its
+`columns`/`grouping`/`dateFormat`/etc. (see
+[`docs/accounting-export.md`](./accounting-export.md) Section 5). A
+`schemaVersion: 1` bundle (the old flat `sage` section, from before this
+target-neutral shape) still imports cleanly — it's upgraded to the current
+shape in memory before validation.
 
 ## 3. Import semantics
 
@@ -108,8 +126,9 @@ Both import actions share the same rules:
   rejected by the standard same-origin check before anything else
   runs.
 - **Additive (upsert by natural key), never deletes.** Categories
-  upsert by `name`; entities and departments upsert by their Sage
-  code. A row already in the database that isn't present in the
+  upsert by `name`; entities and departments upsert by their code
+  (the Sage `LOCATION_ID`/`DEPT_ID`-style dimension code). A row already
+  in the database that isn't present in the
   bundle/CSV is left alone — importing is for adding and updating, not
   pruning.
 - **Whole-bundle validation, all-or-nothing.** The full JSON bundle is
@@ -149,8 +168,11 @@ require building a JSON bundle or CSV:
 - **Admin → Categories** — add/rename/deactivate individual categories.
 - **Admin → Sage dimensions** — add/rename/deactivate individual
   entities and departments, and change which entity is the default.
-- **Admin → Settings** — home currency, Sage export settings, approval
-  thresholds.
+- **Admin → Settings** — home currency, approval thresholds.
+- **Finance → Export settings** (`/finance/rules`) and **Admin → Sage
+  dimensions** (`/admin/dimensions`) — the active accounting export
+  target's configuration (see
+  [`docs/accounting-export.md`](./accounting-export.md)).
 - **Admin → Branding** — brand colors.
 
 Exporting the JSON bundle afterwards is a convenient way to capture a

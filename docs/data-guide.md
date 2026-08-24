@@ -50,7 +50,8 @@ A handful of idioms repeat across the codebase. Recognize them instead of
 reinventing something weaker.
 
 - **Atomic conditional flip (`updateMany` + count assert).** Every status
-  transition that can race (submit, decide, Sage export, mark paid) does
+  transition that can race (submit, decide, accounting export, mark paid)
+  does
   `tx.model.updateMany({ where: { id, <current-status guard> }, data: {
   ...} })` and checks `count === 1` (or `=== expected.length`), throwing a
   "locked"/"already done" error otherwise — the loser's `updateMany`
@@ -247,8 +248,11 @@ with its parent `Receipt`.
 `APPROVED`/`REJECTED`, flipped only via the atomic-conditional-update
 house pattern in `reports.ts`/`approvals.ts` — see Section 3),
 `submittedAt`, `decidedAt`, `approverComment`,
-`sageExportedAt` (**app-managed**: null until `buildSageExport` stamps
-it, atomically), `paidAt`/`paidById` (**app-managed**: null until
+`exportedAt` (formerly `sageExportedAt`; **app-managed**: null until the
+active export target's adapter stamps it, atomically — accounting export
+is a pluggable adapter model, see
+[`docs/accounting-export.md`](./accounting-export.md)),
+`paidAt`/`paidById` (**app-managed**: null until
 `setReportPaid` stamps them, atomically). Relations: `owner`, `paidBy`,
 `receipts`. (Plan 22: `tripId` was removed — a report no longer
 references a trip directly. It's assembled from receipts, each of which
@@ -284,9 +288,11 @@ this is a theoretical, noted-for-operators risk rather than an expected
 failure.
 
 **Category.** Admin/finance-maintained expense categories. Key columns:
-`description` (fed into the Claude scan prompt), `sageCode` (nullable —
-required before a report containing a receipt in that category can be
-Sage-exported), `active` (soft-deactivation flag; see Section 8).
+`description` (fed into the Claude scan prompt), `glCode` (formerly
+`sageCode`; nullable — required before a report containing a receipt in
+that category can be exported to Sage Intacct specifically; the generic-CSV
+export targets don't enforce it), `active` (soft-deactivation flag; see
+Section 8).
 
 **FxRate.** A cache row per `(date, fromCurrency, toCurrency)` so a given
 day/pair is fetched from the FX provider once. Key columns: `rate`,
@@ -322,8 +328,10 @@ never a notification recipient. Audit actions: `user.alt_email_added`,
 
 **AppSetting.** Free-form key/value store (`key` PK, `value` string).
 Known keys in use: `qcRegistered`, `sageLocationId`, `sageDeptId`,
-`homeCurrency`, `brandPrimary`/`brandPrimaryForeground`/`brandAccent`/
-`brandSurface`.
+`homeCurrency`, `activeExportTarget`, `exportConfig` (the accounting-export
+adapter model's settings — see
+[`docs/accounting-export.md`](./accounting-export.md)),
+`brandPrimary`/`brandPrimaryForeground`/`brandAccent`/`brandSurface`.
 
 **ArchiveBundle.** **Immutable, app-managed** yearly audit-package
 metadata. Key columns: `year`, `version` (unique together — regenerating
@@ -460,10 +468,10 @@ LIMIT 10;
 
 | Task | Where |
 | --- | --- |
-| Fix a category name/description/Sage code | Admin → Categories (`/admin/categories`, `CategoryAdmin.tsx` → `PATCH /api/admin/categories/[id]`) |
+| Fix a category name/description/GL code | Admin → Categories (`/admin/categories`, `CategoryAdmin.tsx` → `PATCH /api/admin/categories/[id]`) |
 | Deactivate a category | Same screen — the `active` checkbox (soft-deactivate; `active: false` categories stay on historical receipts but drop out of the scan prompt and new-selection lists) |
 | Correct an FX rate | Receipt editor's exchange-rate field — `PATCH /api/receipts/[id]` with `fxRate` set; this is the audited manual-override path (`fx.manual_override`), not a raw `UPDATE` |
-| Mark a report paid/unpaid | Finance → Sage export (`/finance/sage`, `SageExport.tsx`'s `togglePaid` → `PATCH /api/finance/reports/[id]/paid`) |
+| Mark a report paid/unpaid | Finance → Export (`/finance/export`, `ExportView.tsx`'s `togglePaid` → `PATCH /api/finance/reports/[id]/paid`) |
 | Change a user's role or manager | Admin → Users (`/admin/users`, `UserAdminTable.tsx` → `PATCH /api/admin/users/[id]`) — this is also where the last-admin guard and cycle check live; a raw `UPDATE` bypasses both |
 
 **Re-running a failed scan.** There is **no requeue/rescan path** in this
@@ -499,10 +507,10 @@ proper, audited cleanup path can be built into the app.
 
 ## 9. NEVER touch by hand
 
-- `ExpenseReport.paidAt` / `.paidById` / `.sageExportedAt` / `.status` —
+- `ExpenseReport.paidAt` / `.paidById` / `.exportedAt` / `.status` —
   atomically-guarded state machine columns; a hand edit can desync them
   from their guard conditions (e.g. a `paidAt` set without
-  `sageExportedAt` breaks the export-then-pay ordering `setReportPaid`
+  `exportedAt` breaks the export-then-pay ordering `setReportPaid`
   enforces).
 - `Receipt.scanStatus` — same reasoning; see Section 8's rescan note.
 - `ArchiveBundle.status` — same reasoning; see Section 10's stale-`

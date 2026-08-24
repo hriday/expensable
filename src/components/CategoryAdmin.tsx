@@ -56,7 +56,7 @@ export function CategoryAdmin({ initialCategories }: { initialCategories: Row[] 
         />
         <input
           value={newSageCode} onChange={(e) => setNewSageCode(e.target.value)}
-          placeholder="Sage code (optional)" className="rounded border border-line bg-card p-2 text-sm text-ink-1"
+          placeholder="GL code (optional)" className="rounded border border-line bg-card p-2 text-sm text-ink-1"
         />
         <button className="rounded bg-brand px-3 py-2 text-sm font-medium text-brand-foreground hover:opacity-90">
           Add category
@@ -65,7 +65,7 @@ export function CategoryAdmin({ initialCategories }: { initialCategories: Row[] 
       <table className="w-full border-collapse bg-card text-sm shadow-sm">
         <thead>
           <tr className="border-b border-line text-left text-ink-3">
-            <th className="p-3">Name</th><th className="p-3">Description</th><th className="p-3">Sage code</th><th className="p-3">Active</th>
+            <th className="p-3">Name</th><th className="p-3">Description</th><th className="p-3">GL code</th><th className="p-3">Active</th>
           </tr>
         </thead>
         <tbody>

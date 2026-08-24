@@ -3,9 +3,23 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatMoney } from "@/lib/format";
+import { EXPORT_TARGET_IDS, type ExportTargetId } from "@/lib/export/targets";
 
-// Matches GET /api/finance/sage's per-report shape exactly (owner is a flattened
-// displayName string, not {displayName} — read from the route, not assumed).
+// Spec E Task 9: generalized from SageExport.tsx (Sage-only) into a target-agnostic view.
+// EXPORT_TARGET_IDS/ExportTargetId are imported from "@/lib/export/targets" (not
+// "@/lib/settings") deliberately — settings.ts pulls in @prisma/client + "@/lib/db" and is
+// not safe to import from a "use client" module; targets.ts is the db-free source of these
+// three (see its own header comment).
+const TARGET_LABELS: Record<ExportTargetId, string> = {
+  "sage-intacct": "Sage Intacct",
+  quickbooks: "QuickBooks",
+  xero: "Xero",
+  netsuite: "NetSuite",
+  "custom-csv": "Custom CSV",
+};
+
+// Matches GET /api/finance/accounting-export's per-report shape exactly (owner is a
+// flattened displayName string, not {displayName} — read from the route, not assumed).
 type ReportRow = {
   id: string;
   name: string;
@@ -53,7 +67,20 @@ function toggleId(set: Set<string>, id: string): Set<string> {
   return next;
 }
 
-export function SageExport() {
+// Pulls the filename out of a Content-Disposition: attachment; filename="..." header — the
+// dispatch route (Task 8) always sets one per-target (sage-export-*.csv, quickbooks-*.csv,
+// etc.), so honoring it keeps the downloaded file named correctly without this component
+// having to know each adapter's naming scheme. Falls back to a generic target-tagged name
+// if the header is missing or unparseable.
+function filenameFromContentDisposition(header: string | null, targetId: ExportTargetId): string {
+  if (header) {
+    const match = /filename="?([^";]+)"?/.exec(header);
+    if (match?.[1]) return match[1];
+  }
+  return `${targetId}-export-${new Date().toISOString().slice(0, 10)}.csv`;
+}
+
+export function ExportView({ initialTarget }: { initialTarget: ExportTargetId }) {
   const [lists, setLists] = useState<Lists>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +88,8 @@ export function SageExport() {
   const [selectedExported, setSelectedExported] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [paidInFlight, setPaidInFlight] = useState<Set<string>>(new Set());
+  const [target, setTarget] = useState<ExportTargetId>(initialTarget);
+  const [targetSaving, setTargetSaving] = useState(false);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -73,17 +102,17 @@ export function SageExport() {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/finance/sage");
+      const res = await fetch("/api/finance/accounting-export");
       const json = await res.json().catch(() => null);
       if (!mountedRef.current) return;
       if (!res.ok || json === null) {
-        setError(json?.error ?? "Failed to load Sage export lists");
+        setError(json?.error ?? "Failed to load export lists");
         return;
       }
       setLists(json);
     } catch {
       if (!mountedRef.current) return;
-      setError("Failed to load Sage export lists — check your connection");
+      setError("Failed to load export lists — check your connection");
     } finally {
       if (mountedRef.current) setLoading(false);
     }
@@ -93,16 +122,43 @@ export function SageExport() {
     refresh();
   }, [refresh]);
 
+  // Target selector: POSTs the new value to the dedicated FINANCE-permitted endpoint and
+  // only commits the UI state on success — reverts (and surfaces the server's error
+  // verbatim) on failure so the dropdown never silently drifts from what's actually stored.
+  async function handleTargetChange(next: ExportTargetId) {
+    const previous = target;
+    setTarget(next);
+    setTargetSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/finance/export-target", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target: next }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json === null) {
+        setError(json?.error ?? "Failed to update the active export target");
+        setTarget(previous);
+      }
+    } catch {
+      setError("Failed to update the active export target — check your connection");
+      setTarget(previous);
+    } finally {
+      setTargetSaving(false);
+    }
+  }
+
   // POST-download flow: fetch -> !ok parses the JSON error and surfaces it verbatim (Global
-  // Constraints: esp. the missing-sage-code offender list must not be reworded); ok streams
-  // the CSV as a blob -> object URL -> temporary <a download> click -> revoke. Then refresh
-  // both lists so an export moves its reports from "exportable" to "already exported".
+  // Constraints: esp. the missing-glCode/tax-detail offender list must not be reworded); ok
+  // streams the file as a blob -> object URL -> temporary <a download> click -> revoke. Then
+  // refresh both lists so an export moves its reports from "exportable" to "already exported".
   async function handleExport(reportIds: string[], reexport: boolean) {
     if (reportIds.length === 0) return;
     setBusy(true);
     setError(null);
     try {
-      const url = reexport ? "/api/finance/sage?reexport=1" : "/api/finance/sage";
+      const url = reexport ? "/api/finance/accounting-export?reexport=1" : "/api/finance/accounting-export";
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -117,7 +173,7 @@ export function SageExport() {
       const objectUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = objectUrl;
-      a.download = `sage-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = filenameFromContentDisposition(res.headers.get("Content-Disposition"), target);
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -266,6 +322,26 @@ export function SageExport() {
         <p className="mb-4 whitespace-pre-wrap rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>
       )}
 
+      <div className="mb-6 flex items-center gap-3 rounded-xl bg-card p-4 shadow-sm">
+        <label htmlFor="export-target" className="text-sm font-medium text-ink-2">
+          Accounting target
+        </label>
+        <select
+          id="export-target"
+          value={target}
+          disabled={targetSaving}
+          onChange={(e) => handleTargetChange(e.target.value as ExportTargetId)}
+          className="rounded border border-line bg-card px-2 py-1 text-sm disabled:opacity-50"
+        >
+          {EXPORT_TARGET_IDS.map((id) => (
+            <option key={id} value={id}>
+              {TARGET_LABELS[id]}
+            </option>
+          ))}
+        </select>
+        {targetSaving && <span className="text-xs text-ink-3">Saving…</span>}
+      </div>
+
       <section className="mb-8">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-lg font-medium">Exportable reports</h2>
@@ -275,12 +351,12 @@ export function SageExport() {
             onClick={() => handleExport([...selectedExportable], false)}
             className="rounded bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground hover:opacity-90 disabled:opacity-50"
           >
-            Download Sage CSV
+            Download {TARGET_LABELS[target]} export
           </button>
         </div>
         {!loading && lists.exportable.length === 0 ? (
           <p className="rounded-xl bg-card p-6 text-sm text-ink-3 shadow-sm">
-            No approved reports awaiting Sage export.
+            No approved reports awaiting export.
           </p>
         ) : (
           <ReportsTable
@@ -300,11 +376,11 @@ export function SageExport() {
             onClick={() => handleExport([...selectedExported], true)}
             className="rounded bg-card px-3 py-1.5 text-sm font-medium text-ink-2 shadow-sm hover:bg-inset disabled:opacity-50"
           >
-            Re-download CSV
+            Re-download
           </button>
         </div>
         {!loading && lists.exported.length === 0 ? (
-          <p className="rounded-xl bg-card p-6 text-sm text-ink-3 shadow-sm">No reports exported to Sage yet.</p>
+          <p className="rounded-xl bg-card p-6 text-sm text-ink-3 shadow-sm">No reports exported yet.</p>
         ) : (
           <ReportsTable
             rows={lists.exported}

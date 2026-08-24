@@ -1,12 +1,7 @@
-import { requireRole } from "@/lib/authz";
-import { SageExport } from "@/components/finance/SageExport";
+import { redirect } from "next/navigation";
 
-export default async function FinanceSagePage() {
-  await requireRole("FINANCE", "ADMIN");
-  return (
-    <div>
-      <h1 className="mb-4 text-2xl font-semibold">Sage export</h1>
-      <SageExport />
-    </div>
-  );
+// Spec E Task 9: this page moved to /finance/export (target-agnostic accounting export UI).
+// Kept as a redirect so any bookmarked/linked /finance/sage URL keeps working.
+export default function FinanceSagePage() {
+  redirect("/finance/export");
 }

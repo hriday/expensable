@@ -86,8 +86,8 @@ export function FinanceDashboard() {
           <Link href="/finance/itc" className="text-brand-link hover:underline">
             ITC
           </Link>
-          <Link href="/finance/sage" className="text-brand-link hover:underline">
-            Sage export
+          <Link href="/finance/export" className="text-brand-link hover:underline">
+            Export
           </Link>
           <Link href="/finance/banking" className="text-brand-link hover:underline">
             Banking

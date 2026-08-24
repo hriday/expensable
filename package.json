@@ -1,6 +1,6 @@
 {
-  "name": "expense",
-  "version": "0.1.0",
+  "name": "expensable",
+  "version": "1.0.0-beta.1",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -61,5 +61,18 @@
     "tsx": "^4.23.1",
     "typescript": "^5",
     "vitest": "^3.2.7"
+  },
+  "license": "MIT",
+  "description": "Open-source, self-hosted corporate expense management — receipt scanning, approvals, and accounting export.",
+  "homepage": "https://expensable.ca",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hriday/expensable.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hriday/expensable/issues"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

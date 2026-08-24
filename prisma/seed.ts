@@ -8,7 +8,10 @@ const db = new PrismaClient();
 export async function seedBaseData(prisma: PrismaClient = db) {
   await prisma.appSetting.upsert({
     where: { key: "homeCurrency" },
-    create: { key: "homeCurrency", value: "USD" },
+    // Default reporting currency for a fresh install. CAD by default (this app's
+    // tax model is GST/HST/QST + CRA ITCs); change it via the config-import bundle
+    // (general.homeCurrency) or by editing this AppSetting.
+    create: { key: "homeCurrency", value: "CAD" },
     update: {},
   });
 

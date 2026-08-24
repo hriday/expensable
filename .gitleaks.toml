@@ -6,12 +6,11 @@ useDefault = true
 [allowlist]
 description = "Template placeholders and example values — not real secrets"
 paths = [
-  '''\.env\.example''',
-  '''\.env\.production\.example''',
-  '''docs/.*''',
+  '''(^|/)\.env\.example$''',
+  '''(^|/)\.env\.production\.example$''',
 ]
 regexes = [
-  '''changeme''',
-  '''expense:expense@''',              # the throwaway local/test Postgres creds in examples/compose
-  '''ci-not-a-real-secret''',
+  '''\bchangeme\b''',
+  '''\bexpense:expense@''',            # the throwaway local/test Postgres creds in examples/compose
+  '''\bci-not-a-real-secret\b''',
 ]

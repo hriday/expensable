@@ -5,7 +5,7 @@
 
 **Open-source, self-hosted corporate expense management** — receipt scanning, approvals, and accounting export, that you run on your own infrastructure.
 
-🌐 **[expensable.ca](https://expensable.ca)** — overview, screenshots, and a live demo.
+🌐 **[expensable.ca](https://expensable.ca)** — overview and screenshots; a live demo is coming soon.
 
 > Status: pre-release / public beta. Interfaces and setup are still settling.
 
@@ -42,7 +42,7 @@ A hosted demo is coming soon at **[expensable.ca](https://expensable.ca)**.
 
 ## License
 
-See [`LICENSE`](LICENSE). The open-source license is being finalized ahead of the public release.
+Expensable is released under the [MIT License](LICENSE).
 
 ## Contributing
 

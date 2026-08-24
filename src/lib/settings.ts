@@ -237,13 +237,14 @@ export function getExportConfigField(settings: Settings, targetId: ExportTargetI
 
 // mergeExportConfigTarget: builds the JSON string to write back to the exportConfig setting
 // after patching a single target's fields, preserving every other target untouched. Used by
-// the admin settings / finance rules routes' Task 3 stopgap (they still accept the old flat
-// sageTaxDetailTaxable/sageTaxDetailExempt/sageBillNoTemplate field names over HTTP, but now
-// fold them into exportConfig["sage-intacct"] instead of writing three standalone keys).
+// the finance rules route (per-target config object, adapter-validated) and the admin settings
+// route's Sage stopgap. `patch` is Record<string, unknown> — a Sage patch is all strings, but a
+// generic-CSV config also carries arrays (columns), numbers (decimalPlaces) and booleans
+// (includeHeader), so the value type must not be narrowed to string.
 export function mergeExportConfigTarget(
   settings: Settings,
   targetId: ExportTargetId,
-  patch: Record<string, string>
+  patch: Record<string, unknown>
 ): string {
   const current = getExportConfig(settings);
   const currentTarget = current[targetId];

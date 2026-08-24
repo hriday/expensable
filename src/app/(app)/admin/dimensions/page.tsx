@@ -1,8 +1,9 @@
 import { requireRole } from "@/lib/authz";
 import { listEntities, listDepartments } from "@/lib/dimensions";
-import { getSettings, getExportConfigField } from "@/lib/settings";
+import { getSettings } from "@/lib/settings";
+import { exportSettingsCardProps } from "@/lib/export/settings-card-props";
 import { DimensionsAdmin } from "@/components/DimensionsAdmin";
-import { SageExportSettingsCard } from "@/components/SageExportSettingsCard";
+import { ExportSettingsCard } from "@/components/finance/ExportSettingsCard";
 
 export default async function AdminDimensionsPage() {
   await requireRole("ADMIN");
@@ -15,11 +16,7 @@ export default async function AdminDimensionsPage() {
         initialDepartments={departments.map((d) => ({ id: d.id, code: d.code, name: d.name, active: d.active }))}
       />
       <div className="mt-8">
-        <SageExportSettingsCard
-          initialTaxable={getExportConfigField(settings, "sage-intacct", "taxDetailTaxable")}
-          initialExempt={getExportConfigField(settings, "sage-intacct", "taxDetailExempt")}
-          initialBillNoTemplate={getExportConfigField(settings, "sage-intacct", "billNoTemplate")}
-        />
+        <ExportSettingsCard {...exportSettingsCardProps(settings)} />
       </div>
     </div>
   );

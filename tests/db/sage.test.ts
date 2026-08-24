@@ -1025,10 +1025,13 @@ describe("POST /api/finance/rules: Plan 20 sage keys (i)", () => {
     const finance = await mkUser("finance-rules-billno", Role.FINANCE);
     mockedAuth.mockResolvedValue({ user: { id: finance.id, role: Role.FINANCE } } as never);
 
-    const res = await financeRulesPOST(financeReq({ sageBillNoTemplate: "EXP-{YYYYMMDD}-{SEQ}" }));
+    // Spec E Task 10: per-target { targetId, config } body, adapter-validated.
+    const res = await financeRulesPOST(
+      financeReq({ targetId: "sage-intacct", config: { billNoTemplate: "EXP-{YYYYMMDD}-{SEQ}" } })
+    );
     expect(res.status).toBe(200);
 
-    // Spec E Task 3: folded into exportConfig["sage-intacct"].billNoTemplate, not its own row.
+    // Folded into exportConfig["sage-intacct"].billNoTemplate, not its own row.
     const settings = await getSettings();
     expect(getExportConfigField(settings, "sage-intacct", "billNoTemplate")).toBe("EXP-{YYYYMMDD}-{SEQ}");
 
@@ -1045,7 +1048,10 @@ describe("POST /api/finance/rules: Plan 20 sage keys (i)", () => {
     mockedAuth.mockResolvedValue({ user: { id: finance.id, role: Role.FINANCE } } as never);
 
     const res = await financeRulesPOST(
-      financeReq({ sageTaxDetailTaxable: "Finance Taxable", sageTaxDetailExempt: "Finance Exempt" })
+      financeReq({
+        targetId: "sage-intacct",
+        config: { taxDetailTaxable: "Finance Taxable", taxDetailExempt: "Finance Exempt" },
+      })
     );
     expect(res.status).toBe(200);
 
@@ -1060,25 +1066,31 @@ describe("POST /api/finance/rules: Plan 20 sage keys (i)", () => {
     const employee = await mkUser("employee-rules-billno");
     mockedAuth.mockResolvedValue({ user: { id: employee.id, role: Role.EMPLOYEE } } as never);
 
-    const res = await financeRulesPOST(financeReq({ sageBillNoTemplate: "{YYYYMMDD}-{SEQ}" }));
+    const res = await financeRulesPOST(
+      financeReq({ targetId: "sage-intacct", config: { billNoTemplate: "{YYYYMMDD}-{SEQ}" } })
+    );
     expect(res.status).toBe(403);
   });
 
-  // Spec E Task 3: sageBillNoTemplate's deep validation (must contain {SEQ}, charset/length
-  // limits) is no longer enforced at this layer - exportConfig only gets outer-shape
-  // validation now (parses as JSON, is an object, top-level keys are known export target ids;
-  // see settings.ts's setSettingTx). Deep per-field validation of a target's config moves to
-  // that target's adapter (Task 5/6, which re-creates this exact rule). This test now documents
-  // that a missing-{SEQ} template is accepted at this layer (200), not rejected.
-  it("accepts a template missing {SEQ} at this layer (deep field validation moves to the Sage adapter in a later task)", async () => {
+  // Spec E Task 10: deep BILL_NO-template validation (must contain {SEQ}, charset/length
+  // limits) now lives in the Sage adapter's validateConfig and is enforced by this route again
+  // — a missing-{SEQ} template is REJECTED (400, error contains "template" per Plan 20) and the
+  // stored value is left untouched. (Between Task 3 and Task 10 this rule briefly moved off the
+  // route; Task 10 re-homes it in the adapter and the route calls it before persisting.)
+  it("rejects a template missing {SEQ} (adapter validateConfig, 400 /template/) and does not persist it", async () => {
     const finance = await mkUser("finance-rules-invalid-template", Role.FINANCE);
     mockedAuth.mockResolvedValue({ user: { id: finance.id, role: Role.FINANCE } } as never);
 
-    const res = await financeRulesPOST(financeReq({ sageBillNoTemplate: "{YYYYMMDD}-EXP" }));
-    expect(res.status).toBe(200);
+    const before = getExportConfigField(await getSettings(), "sage-intacct", "billNoTemplate");
 
-    const settings = await getSettings();
-    expect(getExportConfigField(settings, "sage-intacct", "billNoTemplate")).toBe("{YYYYMMDD}-EXP");
+    const res = await financeRulesPOST(
+      financeReq({ targetId: "sage-intacct", config: { billNoTemplate: "{YYYYMMDD}-EXP" } })
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/template/);
+
+    const after = getExportConfigField(await getSettings(), "sage-intacct", "billNoTemplate");
+    expect(after).toBe(before);
 
     await db.user.delete({ where: { id: finance.id } });
   });

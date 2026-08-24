@@ -77,7 +77,10 @@ describe("POST /api/finance/rules — H2: approval thresholds are no longer FINA
   it("still accepts the Sage-format keys for FINANCE", async () => {
     const finance = await mkUser("fr3", Role.FINANCE);
     mockedAuth.mockResolvedValue({ user: { id: finance.id, role: Role.FINANCE } } as never);
-    const res = await financeRulesPOST(financeRulesReq({ sageTaxDetailTaxable: "GST Taxable Purchase" }));
+    // Spec E Task 10: the route now takes a per-target { targetId, config } object, adapter-validated.
+    const res = await financeRulesPOST(
+      financeRulesReq({ targetId: "sage-intacct", config: { taxDetailTaxable: "GST Taxable Purchase" } })
+    );
     expect(res.status).toBe(200);
     // Spec E Task 3: this now folds into exportConfig["sage-intacct"], not its own row.
     await db.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget"] } } });

@@ -56,10 +56,11 @@ explicitly in each blueprint so the no-Redis shape and the proxy-trust
 behavior are visible in the file, not implicit.
 
 Once the app is up, finish setup the same way the other deploy paths do:
-an admin login (`ADMIN_EMAILS` in the environment — see
-[../auth.md](../auth.md)), and whichever of the Azure/O365,
-[SMTP2Go](./setup-smtp2go.md), [Twilio](./setup-twilio.md), and
-[email-in](./setup-email-in.md) integrations you want, then walk the
+configure whichever sign-in provider(s) you want (Microsoft, Google,
+OIDC, and/or email+password — see [../auth.md](../auth.md) for the full
+matrix), an admin login (`ADMIN_EMAILS` in the environment), and
+whichever of the [SMTP2Go](./setup-smtp2go.md), [Twilio](./setup-twilio.md),
+and [email-in](./setup-email-in.md) integrations you want, then walk the
 [smoke checklist](./smoke-checklist.md) end to end — including its
 no-Redis boot step, which is exactly what these three platforms exercise.
 Bulk data provisioning (categories, GL dimensions, config bundles) is

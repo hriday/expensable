@@ -1006,53 +1006,79 @@ sequenceDiagram
 
 ## 9. Provisioning & roles
 
-Users are never created through a signup form — only through Microsoft
-Entra ID login (first-touch or pre-provisioned) or, once created, through
-admin role management.
+Users are never created through a public signup form — only by signing in
+with any configured provider (Microsoft Entra ID, Google, a generic OIDC
+provider, or email+password — see [docs/auth.md](./auth.md) for the full
+provider matrix and access rules) against the deny-by-default access gate
+described below, or, once created, through admin role management.
 
 ```mermaid
 sequenceDiagram
     participant User
-    participant Entra as Microsoft Entra ID
-    participant Auth as Auth.js session callback
-    participant Lib as syncUserFromEntra
+    participant IdP as Configured provider\n(Entra / Google / OIDC)
+    participant Auth as Auth.js signIn/jwt callbacks
+    participant Gate as isOAuthSignInAllowed
+    participant Lib as resolveOrProvisionUser
     participant DB as Postgres
 
-    User->>Entra: OIDC login
-    Entra-->>Auth: profile {oid, email, name}
-    Auth->>Lib: syncUserFromEntra(profile)
-    alt entraOid already linked
-        Lib->>DB: update email / displayName
-    else email matches a pre-provisioned row
-        Lib->>DB: attach entraOid + displayName (managerId preserved)
+    User->>IdP: OAuth/OIDC login
+    IdP-->>Auth: profile {sub, email, email_verified, name}
+    Auth->>Gate: email + emailVerified
+    Gate-->>Auth: allow only if verified AND\n(domain in ALLOWED_EMAIL_DOMAINS OR user exists)
+    Auth->>Lib: resolveOrProvisionUser(email, provider, subject, name)
+    alt AuthIdentity already linked
+        Lib->>DB: update email / displayName if changed
+    else email matches an existing/pre-provisioned User
+        Lib->>DB: create AuthIdentity for this provider (managerId preserved)
     else no match at all
-        Lib->>DB: create User (ADMIN if email in ADMIN_EMAILS, else EMPLOYEE)
+        Lib->>DB: create User + AuthIdentity (ADMIN if email in ADMIN_EMAILS, else EMPLOYEE)
     end
     DB-->>Auth: User row
     Auth-->>User: session (role re-read from DB on every request)
 ```
 
-1. `syncUserFromEntra(profile)` (`src/lib/users.ts`) resolves a login in
-   three steps, in order: by `entraOid` if already linked (updates
-   `email`/`displayName` only); else by lowercased `email` — if that
-   row exists it's a pre-provisioned account, so it gets `entraOid` and
-   `displayName` attached, leaving every other field (notably
-   `managerId`) untouched; else a fresh `User` is created with `role:
-   isBootstrapAdmin(email) ? ADMIN : EMPLOYEE`, where
+Email+password sign-in follows a separate path (`src/lib/auth/password-login.ts`,
+verified against `User.passwordHash`) and doesn't go through the OAuth
+access gate — see [docs/auth.md](./auth.md) for how a password account
+gets its password in the first place (there's no signup form for that
+either).
+
+1. **Access gate.** `isOAuthSignInAllowed` (`src/lib/auth/access-gate.ts`)
+   runs before any account is touched: the incoming email must be
+   provider-verified (`email_verified === true`; Entra doesn't emit that
+   claim, so a successfully-authenticated tenant account is treated as
+   verified instead), **and** either its domain is in the comma-separated
+   `ALLOWED_EMAIL_DOMAINS` env list (auto-provision) or a `User` row
+   already exists for that exact email (the pre-provisioned/invite path).
+   Anything else is rejected — redirected to `/login?error=AccessDenied`
+   — before it ever reaches step 2.
+2. `resolveOrProvisionUser(...)` (`src/lib/auth/provision.ts`) resolves a
+   login in three steps, in order: by the `AuthIdentity` row
+   (`provider` + `subject`, unique together) if already linked (updates
+   `email`/`displayName` only); else by lowercased `email` — if that row
+   exists (pre-provisioned, or already linked to a different provider),
+   a new `AuthIdentity` is attached to it, leaving every other field
+   (notably `managerId`) untouched — this is also how one person ends up
+   with two sign-in methods on a single account rather than two separate
+   users; else a fresh `User` + its first `AuthIdentity` are created with
+   `role: isBootstrapAdmin(email) ? ADMIN : EMPLOYEE`, where
    `isBootstrapAdmin` checks the lowercased email against the
    comma-separated `ADMIN_EMAILS` env list. A concurrent first login
    racing the `create` (a `P2002` unique violation on `email`) doesn't
-   throw — the loser looks up and returns the winner's row instead.
-2. **Pre-provisioning.** `POST /api/admin/users` (ADMIN-only) →
+   throw — the loser looks up and links its `AuthIdentity` to the
+   winner's row instead.
+3. **Pre-provisioning.** `POST /api/admin/users` (ADMIN-only) →
    `createPreprovisionedUser(actorId, email, displayName?)`
    (`src/lib/admin-users.ts`) validates the email shape, rejects an
    existing address (`"a user with that email already exists"`), and
-   creates a `User` row with `entraOid: null`, auditing
-   `user.preprovision`. Manager assignment is a separate step (below) —
-   creation doesn't take a `managerId`. When that person eventually logs
-   in, step 1's second branch attaches their identity to this exact row,
-   so any manager link set beforehand survives the first login intact.
-3. **Role/manager changes.** `PATCH /api/admin/users/[id]` →
+   creates a `User` row with no `AuthIdentity` and no `passwordHash` yet,
+   auditing `user.preprovision`. Manager assignment is a separate step
+   (below) — creation doesn't take a `managerId`. When that person
+   eventually signs in (with any configured provider, or sets a password
+   via the invite flow — [docs/auth.md](./auth.md)), step 2's second
+   branch attaches their identity to this exact row, so any manager link
+   set beforehand survives the first sign-in intact.
+4. **Role/manager changes.** `PATCH /api/admin/users/[id]` →
    `updateUserAdmin(actorId, targetId, {role?, managerId?})`
    (`src/lib/admin-users.ts`): rejects self-management
    (`managerId === targetId`); **last-admin guard** — demoting a user
@@ -1062,12 +1088,12 @@ sequenceDiagram
    create a cycle (`hasCycle`) or point at a nonexistent user. The role
    and manager updates and a `user.admin_update` audit row (detail =
    the raw patch) commit in the same `$transaction`.
-4. **Session role freshness.** Sessions use JWT storage, but role is
+5. **Session role freshness.** Sessions use JWT storage, but role is
    never trusted from the token: the `session` callback in `src/auth.ts`
    re-reads `role` from the database on every session check, so an
    admin's promotion, demotion, or manager reassignment takes effect on
    the affected user's very next request, with no re-login required.
-5. **Phone verification.** `PhoneVerification` rows back a short-lived
+6. **Phone verification.** `PhoneVerification` rows back a short-lived
    SMS code flow (`src/lib/phone.ts`, driven from `PhoneVerification.tsx`
    via `/api/profile/phone`): a code is generated, sent by `sendSms()`,
    and expires after `CODE_EXPIRY_MINUTES = 10`
@@ -1075,7 +1101,7 @@ sequenceDiagram
    `attempts`; exceeding `MAX_ATTEMPTS = 5` throws `"too many
    attempts"`. Success sets `User.phone` and `User.phoneVerifiedAt` —
    the same verified-phone gate Flow 2's SMS intake requires.
-6. **Banking / void-cheque flow.** `POST /api/profile/banking/image`
+7. **Banking / void-cheque flow.** `POST /api/profile/banking/image`
    (`src/lib/banking.ts`) stores the cheque image
    (`storeChequeUpload`), clears any existing numbers on the
    `BankingInfo` row (`recordChequeUpload`), and best-effort scans it

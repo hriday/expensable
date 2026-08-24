@@ -13,6 +13,11 @@ config runs the job queue (receipt scan, email send, FX rate fetch,
 mailbox polling, etc.) on Postgres, in the same process as the web
 server. No second process, no Redis instance, one `systemd` unit.
 
+For a quick local (non-systemd) bring-up rather than a full production
+deploy, `./scripts/install.sh` automates prerequisite checks, `.env`
+generation, and running migrations — see its own `--help`/header comment.
+The manual steps below are for the real systemd/production path.
+
 ## 1. Prerequisites
 
 - **Node 22** (matches the Dockerfile's `node:22-bookworm-slim` base
@@ -83,10 +88,14 @@ Edit `/opt/expensable/.env`. At minimum:
 - **Leave `REDIS_URL` unset.** With `QUEUE_DRIVER=auto` (the default —
   see §4) and no `REDIS_URL`, the app resolves to the Postgres queue
   driver and needs no Redis instance at all.
-- Azure app registration, `ADMIN_EMAILS`, SMTP2Go, Twilio, and any
-  other integration values per your environment — see
-  [setup-azure.md](./setup-azure.md), [setup-smtp2go.md](./setup-smtp2go.md),
-  [setup-twilio.md](./setup-twilio.md), and [../auth.md](../auth.md).
+- Your chosen sign-in provider(s) — Microsoft Entra ID, Google, a generic
+  OIDC provider, and/or email+password can each be turned on
+  independently; see [../auth.md](../auth.md) for the full env-var
+  matrix and [setup-azure.md](./setup-azure.md) for the Entra
+  walkthrough — plus `ADMIN_EMAILS`, SMTP2Go, Twilio, and any other
+  integration values per your environment — see
+  [setup-smtp2go.md](./setup-smtp2go.md),
+  [setup-twilio.md](./setup-twilio.md).
 
 ## 4. Single process vs. a separate worker
 

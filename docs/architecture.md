@@ -30,7 +30,7 @@ flowchart LR
     Web --> PG[("Postgres 16\nvolume: pgdata")]
     Web --> Redis[("Redis 7\nvolume: redisdata")]
     Web --> Files[["file volumes\nreceipts / banking / archives\nbranding-overrides / branding (ro)"]]
-    Web -.->|"OIDC login"| Entra["Microsoft Entra ID"]
+    Web -.->|"OAuth/OIDC login\n(pluggable — Entra shown)"| Entra["Microsoft Entra ID"]
     Web -.->|"fetch MMS media"| TwilioMedia["Twilio media API"]
 ```
 
@@ -50,10 +50,16 @@ flowchart LR
 ```
 
 Graph API calls authenticate with a client-credentials token from
-Microsoft Entra ID (same app registration as OIDC login); the token
-round-trip is omitted from the diagram for legibility. The worker's file
-volumes omit `branding-overrides` — only `web` serves uploaded branding
-assets.
+Microsoft Entra ID; if Entra is also the configured sign-in provider, this
+reuses the same app registration as OIDC login (the mailbox poller needs
+Entra either way — it's the only supported mailbox-intake integration —
+independent of which provider(s) handle interactive sign-in). The token
+round-trip is omitted from the diagram for legibility. Interactive sign-in
+itself is pluggable — Entra, Google, a generic OIDC provider, and/or
+email+password can each be turned on independently; see
+[docs/auth.md](./auth.md) for the full matrix and Section 4 below. The
+worker's file volumes omit `branding-overrides` — only `web` serves
+uploaded branding assets.
 
 **Backups:**
 
@@ -108,10 +114,12 @@ encryption before it ever touches disk. It backs up Postgres only — the
 receipts/banking/archives volumes rely on the required server disk
 encryption instead (Section 8).
 
-**External services.** Entra ID (login + Graph token issuance), Microsoft
-Graph (mailbox polling), Anthropic (receipt scanning), an FX rate provider,
-Twilio (SMS intake and notifications), and SMTP2Go (transactional email).
-Each is detailed in Section 7.
+**External services.** The configured auth provider(s) — Entra ID, Google,
+a generic OIDC provider, and/or email+password (see
+[docs/auth.md](./auth.md)) — plus Entra ID specifically for Graph token
+issuance, Microsoft Graph (mailbox polling), Anthropic (receipt scanning),
+an FX rate provider, Twilio (SMS intake and notifications), and SMTP2Go
+(transactional email). Each is detailed in Section 7.
 
 ## 2. Tech stack & versions
 
@@ -127,7 +135,7 @@ Each is detailed in Section 7.
 | Postgres | 16 (`postgres:16` image) | Primary datastore |
 | Redis | 7 (`redis:7` image) | BullMQ broker |
 | `node:22-bookworm-slim` | — | Base image for every Dockerfile stage |
-| Auth.js (`next-auth`) | ^5.0.0-beta.32 | Session management, Entra ID OIDC provider |
+| Auth.js (`next-auth`) | ^5.0.0-beta.32 | Session management; pluggable providers — Entra ID, Google, generic OIDC, email+password (see [docs/auth.md](./auth.md)) |
 | `@anthropic-ai/sdk` | ^0.115.0 | Claude receipt scanning with structured outputs |
 | `sharp` | ^0.35.3 | Image re-encode/resize for every stored upload |
 | `heic-convert` | ^2.1.0 | HEIC/HEIF to JPEG conversion |
@@ -142,11 +150,13 @@ Each is detailed in Section 7.
 ## 3. Tenancy & deployment model
 
 **Single-tenant, one stack per company.** Each customer runs their own
-compose stack with their own Postgres, Azure app registration, Twilio
-number, and keys — there is no shared multi-tenant deployment. Per-company
-configuration is entirely `.env` (never committed) plus a mounted
-`/branding` directory; nothing about a given customer's identity lives in
-code. `.env.production.example` is the committed template operators copy
+compose stack with their own Postgres, auth-provider credentials (Azure
+app registration, Google OAuth client, etc. — see
+[docs/auth.md](./auth.md)), Twilio number, and keys — there is no shared
+multi-tenant deployment. Per-company configuration is entirely `.env`
+(never committed) plus a mounted `/branding` directory; nothing about a
+given customer's identity lives in code. `.env.production.example` is the
+committed template operators copy
 and fill in.
 
 **One image, two run modes.** `Dockerfile` builds a single multi-stage
@@ -220,19 +230,44 @@ Load is handled by shape, not by horizontal scale:
 
 ## 4. Identity & authorization
 
-**Sign-in.** The only production login path is Microsoft Entra ID via
-Auth.js's `MicrosoftEntraID` provider (`src/auth.config.ts`), configured
-with `AUTH_MICROSOFT_ENTRA_ID_ID` / `_SECRET` / `_ISSUER`. The issuer URL
-(`https://login.microsoftonline.com/<TENANT_ID>/v2.0`) pins the app to one
-Azure tenant — accounts outside that tenant cannot sign in.
+**Sign-in is pluggable, not Entra-only.** `buildProviders()`
+(`src/auth.config.ts`) assembles the Auth.js provider list from env at
+call time: Microsoft Entra ID (`AUTH_MICROSOFT_ENTRA_ID_ID` / `_SECRET` /
+`_ISSUER`), Google (`AUTH_GOOGLE_ID` / `_SECRET`), a generic OIDC provider
+for Okta/Auth0/Keycloak/etc. (`AUTH_OIDC_ISSUER` / `_ID` / `_SECRET` /
+`_NAME`), and email+password (`AUTH_PASSWORD_ENABLED`, on unless set to
+`0`) can each be turned on independently — the `/login` page
+(`configuredProviders()`) only ever renders the ones whose env vars are
+actually set. The full provider matrix, access-gate rules, and worked
+recipes live in [docs/auth.md](./auth.md); this section covers the
+architecture underneath it. Entra's issuer URL
+(`https://login.microsoftonline.com/<TENANT_ID>/v2.0`) pins that specific
+provider to one Azure tenant when it's the provider in use.
 
-**Pre-provisioning by email.** An admin can create a `User` row by email
-before that person has ever logged in (typically so they can be assigned as
-someone's approver). `syncUserFromEntra` (`src/lib/users.ts`) resolves a
-first login three ways: by `entraOid` if already linked, else by `email` —
-attaching the pre-provisioned row's `entraOid` and display name on that
-first login — else creating a fresh `User` (promoted straight to `ADMIN` if
-the email is in the comma-separated `ADMIN_EMAILS` bootstrap list).
+**Access gate + provisioning.** Every OAuth sign-in (Entra, Google, OIDC)
+is checked by `isOAuthSignInAllowed` (`src/lib/auth/access-gate.ts`)
+*before* an account is created or linked, deny-by-default: the email must
+be provider-verified (`email_verified === true`; Entra doesn't emit that
+claim, so a successfully-authenticated tenant account is treated as
+verified instead), **and** either its domain is in the comma-separated
+`ALLOWED_EMAIL_DOMAINS` env list or a `User` row already exists for that
+exact email (the pre-provisioned/invite path — an admin creates the row
+ahead of time via **Admin → Users**, typically so the person can be
+assigned as someone's approver before they've ever logged in). A sign-in
+that fails the gate is redirected to `/login?error=AccessDenied` and never
+touches the database. A sign-in that passes flows into
+`resolveOrProvisionUser` (`src/lib/auth/provision.ts`), which resolves an
+`AuthIdentity` row (`provider` + `subject`, unique together) to a `User`:
+reuses it if the identity is already linked; links it to an existing
+`User` found by email (one person, one account, even across providers —
+a pre-provisioned or password-only account gains a new sign-in method
+rather than a duplicate user); or creates a fresh `User` (promoted
+straight to `ADMIN` if the email is in the comma-separated `ADMIN_EMAILS`
+bootstrap list). Email+password sign-in is verified separately
+(`src/lib/auth/password-login.ts`) against `User.passwordHash`
+(argon2id) and does not go through the OAuth gate. See
+[docs/auth.md](./auth.md) for the full rules, including the first-admin
+bootstrap path for email+password-only installs.
 
 **Dev bypass and its production kill-switch.** `isDevBypassEnabled()`
 (`src/auth.config.ts`) requires **both** `AUTH_DEV_BYPASS=1` **and**
@@ -438,11 +473,13 @@ by application convention only, with no DB-level foreign-key constraint.
 This is the authoritative model list at HEAD — 16 models, verified against
 `prisma/schema.prisma` directly (not assumed from any planning document).
 
-**User.** One row per person: Entra identity (`entraOid`, nullable until
-first login for pre-provisioned accounts), role, manager (self-relation),
-verified phone, theme preference, and an optional department
-(the Sage `DEPT_ID` dimension — empty is allowed and never blocks an
-export).
+**User.** One row per person, identity-provider-agnostic: role, manager
+(self-relation), verified phone, theme preference, and an optional
+department (the Sage `DEPT_ID` dimension — empty is allowed and never
+blocks an export). Sign-in identity lives in the separate `AuthIdentity`
+table (one row per linked provider) plus an optional `passwordHash` —
+see Section 4 and [docs/auth.md](./auth.md) for the pluggable
+Entra/Google/OIDC/password model.
 
 **Receipt.** The core unit of intake: an uploaded/texted/emailed image,
 its scan status and extracted fields (merchant, jurisdiction, currency,
@@ -586,17 +623,23 @@ request, since the primary state change already succeeded.
 
 ## 7. External integrations
 
-### Entra ID (auth)
+### Authentication providers (auth)
 
-Auth.js's `MicrosoftEntraID` provider handles interactive login; the issuer
-URL pins the app to one Azure tenant. Env: `AUTH_MICROSOFT_ENTRA_ID_ID`,
-`AUTH_MICROSOFT_ENTRA_ID_SECRET`, `AUTH_MICROSOFT_ENTRA_ID_ISSUER`. The same
-app registration's client-credentials grant (against
+Interactive login is pluggable — see [docs/auth.md](./auth.md) for the
+full provider matrix (Entra ID, Google, generic OIDC, email+password),
+the deny-by-default access gate, and configuration recipes. Failure: a
+user simply cannot sign in; there is no fallback in production (only the
+dev-bypass Credentials provider, gated as described in Section 4).
+
+**Worked example: Entra ID.** Auth.js's `MicrosoftEntraID` provider
+handles interactive login; the issuer URL pins the app to one Azure
+tenant. Env: `AUTH_MICROSOFT_ENTRA_ID_ID`, `AUTH_MICROSOFT_ENTRA_ID_SECRET`,
+`AUTH_MICROSOFT_ENTRA_ID_ISSUER`. The same app registration's
+client-credentials grant (against
 `login.microsoftonline.com/<tenant>/oauth2/v2.0/token`) is reused by the
 worker for Graph access (below) — no second Azure app registration is
-needed. Failure: a user simply cannot sign in; there is no fallback in
-production (only the dev-bypass Credentials provider, gated as described in
-Section 4).
+needed. See [docs/deploy/setup-azure.md](./deploy/setup-azure.md) for the
+step-by-step app-registration walkthrough.
 
 ### Microsoft Graph (mailbox intake)
 

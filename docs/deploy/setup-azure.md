@@ -2,8 +2,11 @@
 
 This registers the app with your organization's Microsoft Entra ID (Azure
 AD) tenant so employees sign in with their corporate Microsoft credentials.
-For the rest of the deploy — server prep, `.env`, bringing the stack up —
-see the [runbook](./runbook.md).
+Entra is one of several pluggable sign-in providers (alongside Google, a
+generic OIDC provider, and email+password) — see
+[../auth.md](../auth.md) for the full provider matrix if you want a
+different one instead of or alongside Entra. For the rest of the deploy —
+server prep, `.env`, bringing the stack up — see the [runbook](./runbook.md).
 
 > This registration also carries the Graph credentials the mailbox
 > poller uses (app-only client-credentials, reusing

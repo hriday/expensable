@@ -130,12 +130,13 @@ server {
 
         # (6) REQUIRED: the Auth.js sign-in callback response carries several
         # large Set-Cookie headers (the encrypted session JWT alone can exceed
-        # 4KB and is chunked across multiple cookies; token size grows with the
-        # user's Entra claims/groups). nginx's default proxy_buffer_size (one
-        # 4k/8k page) overflows on those responses and returns "502 Bad
-        # Gateway" on /api/auth/callback/* for exactly the users with larger
-        # tokens — the error log shows "upstream sent too big header while
-        # reading response header from upstream".
+        # 4KB and is chunked across multiple cookies; token size grows with
+        # the user's OAuth/OIDC provider claims/groups, e.g. Entra). nginx's
+        # default proxy_buffer_size (one 4k/8k page) overflows on those
+        # responses and returns "502 Bad Gateway" on /api/auth/callback/*
+        # for exactly the users with larger tokens — the error log shows
+        # "upstream sent too big header while reading response header from
+        # upstream".
         proxy_buffer_size 16k;
         proxy_buffers 8 16k;
         proxy_busy_buffers_size 32k;
@@ -240,9 +241,14 @@ Fill in `.env` section by section:
   - `BRANDING_OVERRIDES_DIR=/data/branding-overrides`: portal-uploaded
     branding assets — leave as-is; persisted in the branding-overrides
     volume.
-  - Azure app registration (`AUTH_MICROSOFT_ENTRA_ID_ID/SECRET/ISSUER`),
-    `ADMIN_EMAILS`, Twilio, SMTP2Go, and API key values per your
-    environment.
+  - Your chosen sign-in provider(s) — Microsoft Entra ID
+    (`AUTH_MICROSOFT_ENTRA_ID_ID/SECRET/ISSUER`), Google
+    (`AUTH_GOOGLE_ID/SECRET`), a generic OIDC provider
+    (`AUTH_OIDC_ISSUER/ID/SECRET/NAME`), and/or email+password
+    (`AUTH_PASSWORD_ENABLED`) — see [../auth.md](../auth.md) for the full
+    matrix and [setup-azure.md](./setup-azure.md) for the Entra
+    walkthrough, plus `ADMIN_EMAILS`, Twilio, SMTP2Go, and API key values
+    per your environment.
 
 Bring the stack up:
 
@@ -300,11 +306,17 @@ sandbox data (or a sandbox compromise) to touch real client data.
 | `BACKUP_AGE_RECIPIENT` | Generate a **separate age keypair per environment** (`age-keygen -o backup-key.txt`, per environment) so a sandbox private key can never decrypt prod backups. |
 | `RECEIPTS_MAILBOX` | Each environment needs its own shared mailbox — e.g. `receipts-sandbox@…` for sandbox vs. `receipts@…` for prod — never point both environments at the same mailbox. |
 | `EMAIL_FROM` | Keep transactional email visibly distinguishable per environment. |
-| `AUTH_MICROSOFT_ENTRA_ID_ID` / `AUTH_MICROSOFT_ENTRA_ID_SECRET` | Two separate Azure app registrations, one per environment — see below. |
+| Your auth provider's client credentials (e.g. `AUTH_MICROSOFT_ENTRA_ID_ID` / `_SECRET`, `AUTH_GOOGLE_ID` / `_SECRET`, `AUTH_OIDC_ID` / `_SECRET`) | Two separate app registrations/OAuth clients, one per environment — see below. |
 
-**Separate Azure app registrations.** Sandbox and production each need
-their own Entra app registration (repeat [setup-azure.md](./setup-azure.md)
-for each), each with:
+The rule applies to whichever provider(s) you've configured — see
+[../auth.md](../auth.md) for the full matrix. The worked example below is
+Entra, since it's also what the mailbox-intake integration
+([setup-email-in.md](./setup-email-in.md)) requires regardless of which
+provider(s) handle interactive sign-in.
+
+**Separate Azure app registrations (Entra example).** Sandbox and
+production each need their own Entra app registration (repeat
+[setup-azure.md](./setup-azure.md) for each), each with:
 
 - its own redirect URI (pointing at that environment's `APP_URL`),
 - its own client secret,
@@ -364,8 +376,11 @@ which is only appropriate for local/demo environments.
 ## 8. Admin bootstrap
 
 `ADMIN_EMAILS` (comma-separated) grants the `ADMIN` role automatically
-on first O365 login for those addresses. Once an admin has logged in,
-finish setup in the admin UI. See [Configuration](../configuration.md)
+to those addresses the first time an account is provisioned for them —
+via any configured sign-in provider, or via the email+password
+first-admin bootstrap if that's your only provider (see
+[../auth.md](../auth.md) §4). Once an admin has signed in, finish setup
+in the admin UI. See [Configuration](../configuration.md)
 for the full picture of the first-boot state and both ways to
 provision it — one-off edits in the admin UI, or in bulk via
 **Admin → Configuration**'s JSON bundle / categories-CSV export and

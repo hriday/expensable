@@ -109,10 +109,13 @@ reinventing something weaker.
 - **`.env`:** `cp .env.example .env`, then set a real `AUTH_SECRET`
   (`openssl rand -base64 32`). Every other key can stay empty in dev —
   the keyless-skip pattern (Section 3) means Twilio/SMTP2Go/FX/Anthropic
-  calls just no-op or log instead of erroring.
+  calls just no-op or log instead of erroring, and no auth provider needs
+  configuring at all thanks to the dev bypass below (see
+  [docs/auth.md](./auth.md) once you do want a real provider configured
+  locally).
 - **Dev bypass + demo data:** `AUTH_DEV_BYPASS=1 npm run dev` registers a
   Credentials provider that signs in as any existing user by email — no
-  Azure app registration needed. It's gated by `NODE_ENV !==
+  OAuth app registration of any kind needed. It's gated by `NODE_ENV !==
   "production"` as well as the flag, so it cannot come alive in a
   production build/runtime by env var alone (`docs/architecture.md`
   Section 4). `SEED_DEMO=1 npm run db:seed` additionally creates demo
@@ -211,14 +214,40 @@ names (no `@@map` anywhere in the schema, confirmed by `\dt` against the
 dev database — e.g. `"Receipt"`, `"ExpenseReport"`, quoting required in
 SQL because Postgres folds unquoted identifiers to lowercase).
 
-**User.** One row per person. Key columns: `entraOid` (nullable until
-first Entra login — pre-provisioned accounts), `email` (unique),
-`role` (`Role` enum: `EMPLOYEE`/`FINANCE`/`ADMIN`/`AUDITOR`), `managerId`
+**User.** One row per person, identity-provider-agnostic. Key columns:
+`email` (unique), `role` (`Role` enum:
+`EMPLOYEE`/`FINANCE`/`ADMIN`/`AUDITOR`), `passwordHash` (nullable;
+argon2id, set only via the invite/reset or first-admin-bootstrap flows —
+see [docs/auth.md](./auth.md), never a public signup form), `disabled`
+(session-revoking kill switch, checked on every session read), `managerId`
 (self-relation), `phone` (**PII**, E.164, unique, nullable),
-`phoneVerifiedAt`, `themePreference`. Relations: `receipts`, `reports`,
-`reportsMarkedPaid` (reports this user marked paid), `auditLogs`,
-`bankingInfo` (1:1), `archiveBundles` (requested by this user),
-`manager`/`directReports` (self), `alternateEmails`.
+`phoneVerifiedAt`, `themePreference`. Relations: `identities`
+(`AuthIdentity[]`, below), `receipts`, `reports`, `reportsMarkedPaid`
+(reports this user marked paid), `auditLogs`, `bankingInfo` (1:1),
+`archiveBundles` (requested by this user), `manager`/`directReports`
+(self), `alternateEmails`. There is no `entraOid` column — sign-in
+identity moved to the `AuthIdentity` table below when auth was
+generalized from Entra-only to pluggable multi-provider.
+
+**AuthIdentity.** One row per `(provider, subject)` a `User` has signed
+in with — the general per-provider link table that replaced the old
+Entra-specific `entraOid` column, so one person can hold sign-in methods
+across several providers (Entra, Google, OIDC, and/or password) on a
+single account. Key columns: `provider` (`"microsoft-entra-id"` |
+`"google"` | `"oidc"` | `"password"`), `subject` (the provider's stable
+subject id; for `"password"`, the `userId` itself), unique together.
+Cascade-deletes with its parent `User`. Created/looked up by
+`resolveOrProvisionUser` (`src/lib/auth/provision.ts`) on every OAuth
+sign-in — see [docs/auth.md](./auth.md) for the full access-gate and
+provisioning rules.
+
+**PasswordSetToken.** The single-use, time-limited token behind both the
+invite ("set your password") and forgot-password flows. Key columns:
+`userId`, `tokenHash` (**sha256 of the raw token — only the hash is ever
+persisted**, so a DB read/leak alone can't be used to set an account's
+password; the raw token exists only in the emailed link), `expiresAt`,
+`usedAt` (null until consumed). See [docs/auth.md](./auth.md) §3–4 for
+the invite/reset and first-admin-bootstrap flows this backs.
 
 **Receipt.** The core intake unit. Key columns: `ownerId`, `imagePath`
 (**filesystem pointer** into `RECEIPTS_DIR`, not the image itself),

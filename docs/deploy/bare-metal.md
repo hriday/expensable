@@ -15,7 +15,7 @@ server. No second process, no Redis instance, one `systemd` unit.
 
 For a quick local (non-systemd) bring-up rather than a full production
 deploy, `./scripts/install.sh` automates prerequisite checks, `.env`
-generation, and running migrations — see its own `--help`/header comment.
+generation, and running migrations — see its header comment.
 The manual steps below are for the real systemd/production path.
 
 ## 1. Prerequisites

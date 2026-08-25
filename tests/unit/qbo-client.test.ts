@@ -67,6 +67,29 @@ describe("HttpQboClient", () => {
     expect(call).toBe(2);
   });
 
+  it("does not loop past one retry: a 401 on both attempts calls onAuthFail exactly once and throws", async () => {
+    let call = 0;
+    const fetchImpl = (async () => {
+      call += 1;
+      return jsonResponse(401, faultAuth);
+    }) as unknown as typeof fetch;
+
+    const onAuthFail = vi.fn(async () => {});
+
+    const client = new HttpQboClient({
+      apiBase: APP_BASE,
+      getAccessToken: async () => "AT",
+      onAuthFail,
+      fetchImpl,
+    });
+
+    await expect(
+      client.createBill({ VendorRef: { value: "37" }, Line: [] } as never, "req-123"),
+    ).rejects.toThrow(/Token invalid/);
+    expect(onAuthFail).toHaveBeenCalledTimes(1);
+    expect(call).toBe(2);
+  });
+
   it("deleteBill posts to <apiBase>/bill?operation=delete with { Id, SyncToken }", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const fetchImpl = (async (url: string, init?: RequestInit) => {

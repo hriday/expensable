@@ -147,13 +147,16 @@ export async function revoke(
 ): Promise<void> {
   if (!cfg.revokeUrl) throw new Error("OAuth revoke failed: no revokeUrl configured");
 
+  // Unlike the token endpoint, Intuit's revoke endpoint expects a JSON body (not
+  // form-urlencoded) — confirmed against Intuit's official intuit-oauth client. This module's
+  // only consumer is QuickBooks, so this is hardcoded rather than made configurable (YAGNI).
   const res = await fetchImpl(cfg.revokeUrl, {
     method: "POST",
     headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
+      "Content-Type": "application/json",
       Authorization: basicAuthHeader(cfg),
     },
-    body: new URLSearchParams({ token }).toString(),
+    body: JSON.stringify({ token }),
   });
 
   if (!res.ok) {

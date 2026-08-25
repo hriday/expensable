@@ -1,0 +1,12 @@
+{
+  "QueryResponse": {
+    "Account": [
+      { "Id": "1", "Name": "Checking", "AcctNum": "1000", "AccountType": "Bank" },
+      { "Id": "2", "Name": "Meals and Entertainment", "AcctNum": "6000", "AccountType": "Expense" },
+      { "Id": "3", "Name": "Office Supplies", "AccountType": "Expense" }
+    ],
+    "startPosition": 1,
+    "maxResults": 3
+  },
+  "time": "2026-08-24T10:00:00.000-07:00"
+}

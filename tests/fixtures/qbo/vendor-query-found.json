@@ -1,0 +1,10 @@
+{
+  "QueryResponse": {
+    "Vendor": [
+      { "Id": "37", "DisplayName": "Acme Co", "SyncToken": "0" }
+    ],
+    "startPosition": 1,
+    "maxResults": 1
+  },
+  "time": "2026-08-24T10:00:00.000-07:00"
+}

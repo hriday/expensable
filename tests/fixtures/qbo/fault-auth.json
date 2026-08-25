@@ -1,0 +1,9 @@
+{
+  "Fault": {
+    "Error": [
+      { "Message": "Token invalid", "Detail": "Token invalid", "code": "3200" }
+    ],
+    "type": "AUTHENTICATION"
+  },
+  "time": "2026-08-24T10:00:00.000-07:00"
+}

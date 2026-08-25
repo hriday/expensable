@@ -1,0 +1,9 @@
+{
+  "Vendor": {
+    "Id": "38",
+    "SyncToken": "0",
+    "DisplayName": "Generic Vendor Co",
+    "PrimaryEmailAddr": { "Address": "billing@generic-vendor.example" }
+  },
+  "time": "2026-08-24T10:00:00.000-07:00"
+}

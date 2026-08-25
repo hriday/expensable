@@ -16,21 +16,7 @@ import { getActiveTarget } from "@/lib/settings";
 import { sageIntacctAdapter } from "./adapters/sage-intacct";
 import { genericCsvAdapter } from "./adapters/generic-csv";
 import type { LiveExportAdapter } from "@/lib/integrations/live-adapter";
-
-// Temporary stub for quickbooks-online (Task 7 replaces this with the real adapter import) —
-// posts nothing, voids nothing; only exists so the target resolves to a well-formed
-// LiveExportAdapter instead of throwing "adapter not registered".
-const quickbooksOnlineStub: LiveExportAdapter = {
-  id: "quickbooks-online",
-  label: "QuickBooks Online (live sync)",
-  kind: "live",
-  configSchema: [],
-  validateConfig() {},
-  async post() {
-    return [];
-  },
-  async void() {},
-};
+import { quickbooksOnlineAdapter } from "@/lib/integrations/quickbooks/adapter";
 
 const REGISTRY: Record<ExportTargetId, ExportAdapter | LiveExportAdapter> = {
   "sage-intacct": sageIntacctAdapter,
@@ -38,7 +24,7 @@ const REGISTRY: Record<ExportTargetId, ExportAdapter | LiveExportAdapter> = {
   xero: genericCsvAdapter,
   netsuite: genericCsvAdapter,
   "custom-csv": genericCsvAdapter,
-  "quickbooks-online": quickbooksOnlineStub,
+  "quickbooks-online": quickbooksOnlineAdapter,
 };
 
 export function resolveAdapter(id: ExportTargetId): ExportAdapter | LiveExportAdapter {

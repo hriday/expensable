@@ -30,7 +30,10 @@ describe("exportSettingsCardProps: live target (quickbooks-online)", () => {
     expect(props.initialConfig).toEqual({});
     expect(props.presetConfig).toBeNull();
     expect(props.columnFieldOptions).toEqual([]);
-    expect(props.configSchema).toEqual([]);
+    // The live adapter now carries a real config schema (payeeMode / singleVendorId / …).
+    // ExportSettingsCard early-returns on kind === "live" and doesn't render these, but the
+    // prop faithfully reflects the resolved adapter's schema rather than the old empty stub.
+    expect(props.configSchema.map((f) => f.key)).toContain("payeeMode");
   });
 
   it("keeps a real generic-CSV target (custom-csv) generic — unchanged behavior", () => {

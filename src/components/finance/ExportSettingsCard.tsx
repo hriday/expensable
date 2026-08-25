@@ -49,6 +49,7 @@ export function ExportSettingsCard({
   targetId,
   targetLabel,
   targetDescription,
+  kind,
   configSchema,
   initialConfig,
   presetConfig,
@@ -58,6 +59,34 @@ export function ExportSettingsCard({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Called unconditionally (rules-of-hooks) even for a live target — config.columns is simply
+  // absent there (initialConfig is {}) and asColumns(undefined) safely returns [].
+  const columns = useMemo(() => asColumns(config.columns), [config.columns]);
+
+  // Live target (e.g. quickbooks-online): there is no downloadable-file config to render here
+  // — configSchema/initialConfig are both empty ({}/[]) by construction (settings-card-props.ts
+  // never resolves a GenericCsvConfig for a live target). Render a minimal safe placeholder
+  // instead of the CSV form; a later task replaces this with the real live-connector config UI
+  // (connect/auth, mapping, etc.) on its own page. Placed after every hook call above so no
+  // hook is ever called conditionally.
+  if (kind === "live") {
+    return (
+      <section className="max-w-2xl">
+        <header className="mb-4">
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-semibold text-ink-1">{targetLabel}</h2>
+            <span className="rounded-full bg-inset px-2 py-0.5 text-xs font-medium text-ink-2">{targetId}</span>
+          </div>
+          <p className="mt-1 text-sm text-ink-3">{targetDescription}</p>
+        </header>
+        <div className={GROUP_CLASS}>
+          <p className="text-sm text-ink-2">
+            {targetLabel} is a live connector — connect and configure it on the Export page, not here.
+          </p>
+        </div>
+      </section>
+    );
+  }
 
   function update(key: string, value: unknown) {
     setConfig((prev) => ({ ...prev, [key]: value }));
@@ -67,8 +96,6 @@ export function ExportSettingsCard({
   const columnsField = configSchema.find((f) => f.type === "columns");
   const scalarFields = configSchema.filter((f) => f.type !== "columns" && !RESERVED_KEYS.has(f.key));
   const reservedFields = configSchema.filter((f) => RESERVED_KEYS.has(f.key));
-
-  const columns = useMemo(() => asColumns(config.columns), [config.columns]);
 
   function setColumns(next: Column[]) {
     update("columns", next);

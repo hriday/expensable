@@ -10,6 +10,7 @@ import { activeAdapter } from "./registry";
 import { defaultConfigFor, resolveGenericConfig, type GenericExportTargetId } from "./presets";
 import { FIELD_CATALOG } from "./adapters/generic-csv";
 import { getActiveTarget, getExportConfig, type Settings } from "@/lib/settings";
+import { isLive } from "@/lib/integrations/live-adapter";
 
 // One-line, target-neutral descriptions surfaced under the card's target header. Generic
 // (never client-specific — see tests/unit/no-client-data.test.ts).
@@ -51,21 +52,36 @@ export interface ExportSettingsCardProps {
   targetId: ExportTargetId;
   targetLabel: string;
   targetDescription: string;
+  // "file": the existing Sage/generic-CSV config form applies. "live": there is no
+  // downloadable-file config to render here at all (a live adapter posts to an external API) —
+  // the card must render a placeholder instead of the CSV column mapper/scalar-field form. See
+  // ExportSettingsCard.tsx's early return on this field.
+  kind: "file" | "live";
   configSchema: ExportConfigField[];
   // The form's starting values: the target's saved config, or (for a generic-CSV target with
-  // nothing saved yet) its preset — always a usable object, never undefined.
+  // nothing saved yet) its preset — always a usable object, never undefined. Empty ({}) for a
+  // live target, which has no GenericCsvConfig/columns to seed the form with.
   initialConfig: Record<string, unknown>;
-  // The preset a generic-CSV target's "Load defaults" button restores; null for Sage (which
-  // has no GenericCsvConfig preset — it is not a generic-CSV target).
+  // The preset a generic-CSV target's "Load defaults" button restores; null for Sage and for a
+  // live target (neither has a GenericCsvConfig preset).
   presetConfig: Record<string, unknown> | null;
-  // Field-select options for the generic-CSV column mapper; empty for Sage.
+  // Field-select options for the generic-CSV column mapper; empty for Sage and for a live
+  // target.
   columnFieldOptions: { value: string; label: string }[];
 }
 
 export function exportSettingsCardProps(settings: Settings): ExportSettingsCardProps {
   const targetId = getActiveTarget(settings);
   const adapter = activeAdapter(settings);
-  const isGeneric = targetId !== "sage-intacct";
+  const live = isLive(adapter);
+  // A live target (e.g. quickbooks-online) is NEVER treated as a generic-CSV target — it has
+  // no GenericCsvConfig, so defaultConfigFor/resolveGenericConfig (which only know about the
+  // four real generic-CSV ids) must never be called for it. Before this fix, `isGeneric` was
+  // simply `targetId !== "sage-intacct"`, which wrongly included quickbooks-online and made
+  // defaultConfigFor throw / PRESETS[id] resolve to undefined — see the incident this guard
+  // fixes: /finance/rules and /admin/dimensions render-crashing on initialConfig/presetConfig
+  // being undefined once quickbooks-online was set active.
+  const isGeneric = !live && targetId !== "sage-intacct";
 
   const savedSlice = getExportConfig(settings)[targetId];
   const savedSage =
@@ -73,11 +89,13 @@ export function exportSettingsCardProps(settings: Settings): ExportSettingsCardP
       ? (savedSlice as Record<string, unknown>)
       : {};
 
-  const initialConfig: Record<string, unknown> = isGeneric
-    ? // resolveGenericConfig returns saved-if-valid else the preset — always a full, usable
-      // GenericCsvConfig, so the generic form never opens on a broken/half-written config.
-      (resolveGenericConfig(settings, targetId as GenericExportTargetId) as unknown as Record<string, unknown>)
-    : savedSage;
+  const initialConfig: Record<string, unknown> = live
+    ? {}
+    : isGeneric
+      ? // resolveGenericConfig returns saved-if-valid else the preset — always a full, usable
+        // GenericCsvConfig, so the generic form never opens on a broken/half-written config.
+        (resolveGenericConfig(settings, targetId as GenericExportTargetId) as unknown as Record<string, unknown>)
+      : savedSage;
 
   const presetConfig: Record<string, unknown> | null = isGeneric
     ? (defaultConfigFor(targetId) as unknown as Record<string, unknown>)
@@ -91,6 +109,7 @@ export function exportSettingsCardProps(settings: Settings): ExportSettingsCardP
     targetId,
     targetLabel: adapter.label,
     targetDescription: TARGET_DESCRIPTIONS[targetId],
+    kind: live ? "live" : "file",
     configSchema: adapter.configSchema,
     initialConfig,
     presetConfig,

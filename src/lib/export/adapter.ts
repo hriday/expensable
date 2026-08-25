@@ -56,6 +56,15 @@ export interface ExportConfigField {
 export interface ExportAdapter {
   id: ExportTargetId;
   label: string;
+  // "file": produces bytes the caller downloads (every adapter in this module today). A
+  // "live" adapter (src/lib/integrations/live-adapter.ts's LiveExportAdapter) instead posts
+  // directly to an external API — REGISTRY (./registry.ts) is a union of the two, and callers
+  // that only know how to download must narrow on this discriminant (or the isLive guard)
+  // before calling build(). Typed as the full union (not a literal "file") so ExportAdapter
+  // and LiveExportAdapter share one discriminant shape wherever a caller only has `{ kind }`
+  // to go on (e.g. isLive's parameter type) — every ExportAdapter object still always sets it
+  // to "file" in practice.
+  kind: "file" | "live";
   // Builds the export file for the given (already-validated-by-the-caller-as-appropriate)
   // report ids. Adapters are expected to load rows via loadExportRows (./rows) and group/
   // render them however their target format requires.

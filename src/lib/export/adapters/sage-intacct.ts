@@ -164,6 +164,7 @@ async function build(reportIds: string[], ctx: ExportContext): Promise<ExportRes
 export const sageIntacctAdapter: ExportAdapter = {
   id: "sage-intacct",
   label: "Sage Intacct",
+  kind: "file",
   build,
   configSchema,
   validateConfig,

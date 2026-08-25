@@ -20,6 +20,7 @@ const TARGET_DESCRIPTIONS: Record<ExportTargetId, string> = {
   xero: "Column mapping and format for the Xero CSV import.",
   netsuite: "Column mapping and format for the NetSuite CSV import.",
   "custom-csv": "A fully custom CSV — choose exactly which columns to emit, in what order.",
+  "quickbooks-online": "Posts directly to QuickBooks Online via its API — no CSV download.",
 };
 
 // Human labels for the generic-CSV column field ids (the id catalog itself lives in

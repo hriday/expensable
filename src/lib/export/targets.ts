@@ -7,6 +7,13 @@
 // adapter modules that only need the id shape. settings.ts now re-exports these three from
 // here so every existing importer of EXPORT_TARGET_IDS/ExportTargetId from "@/lib/settings"
 // keeps working unchanged.
-export const EXPORT_TARGET_IDS = ["sage-intacct", "quickbooks", "xero", "netsuite", "custom-csv"] as const;
+export const EXPORT_TARGET_IDS = [
+  "sage-intacct",
+  "quickbooks",
+  "xero",
+  "netsuite",
+  "custom-csv",
+  "quickbooks-online",
+] as const;
 export type ExportTargetId = (typeof EXPORT_TARGET_IDS)[number];
 export const DEFAULT_EXPORT_TARGET: ExportTargetId = "sage-intacct";

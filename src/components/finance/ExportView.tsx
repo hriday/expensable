@@ -16,6 +16,9 @@ const TARGET_LABELS: Record<ExportTargetId, string> = {
   xero: "Xero",
   netsuite: "NetSuite",
   "custom-csv": "Custom CSV",
+  // Live target — Download is disabled server-side (accounting-export route returns 400) for
+  // this id today; a later task adds the "Post to QuickBooks" flow this label belongs to.
+  "quickbooks-online": "QuickBooks Online (live sync)",
 };
 
 // Matches GET /api/finance/accounting-export's per-report shape exactly (owner is a

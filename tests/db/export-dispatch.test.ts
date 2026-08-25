@@ -180,6 +180,33 @@ describe("POST /api/finance/accounting-export: dispatch via active adapter", () 
     expect(sageAudits.find((a) => a.action === "report.sage_export")?.actorId).toBe(finance.id);
   });
 
+  it("activeExportTarget=quickbooks-online (a LIVE adapter) → 400, no download, nothing marked exported", async () => {
+    const admin = await mkUser("live-admin", Role.ADMIN);
+    await setSetting(admin.id, "activeExportTarget", "quickbooks-online");
+
+    const finance = await mkUser("live-finance", Role.FINANCE);
+    const owner = await mkUser("live-owner");
+    const category = await mkCategory("live", "6500");
+    const entity = await mkEntity("live");
+    const report = await mkApprovedReportWithReceipt({
+      ownerId: owner.id,
+      categoryId: category.id,
+      entityId: entity.id,
+      merchant: "Live Merchant",
+      reason: "live-reason",
+      total: "17.00",
+    });
+
+    mockedAuth.mockResolvedValue(session(finance) as never);
+    const res = await POST(postReq({ reportIds: [report.id] }));
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe("This target posts to QuickBooks — use Post to QuickBooks instead of Download.");
+
+    const refreshed = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
+    expect(refreshed.exportedAt).toBeNull();
+  });
+
   it("forbids a non-FINANCE/ADMIN actor (403), no export performed", async () => {
     const admin = await mkUser("emp-admin", Role.ADMIN);
     await setSetting(admin.id, "activeExportTarget", "custom-csv");

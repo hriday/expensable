@@ -388,6 +388,7 @@ async function build(reportIds: string[], ctx: ExportContext): Promise<ExportRes
 export const genericCsvAdapter: ExportAdapter = {
   id: "custom-csv",
   label: "CSV export",
+  kind: "file",
   build,
   configSchema,
   validateConfig,

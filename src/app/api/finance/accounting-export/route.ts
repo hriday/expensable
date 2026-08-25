@@ -18,6 +18,7 @@ import { requireRoleOr403, parseJsonBody, mutationError, assertSameOrigin } from
 import { getSettings, getActiveTarget, getExportConfig } from "@/lib/settings";
 import { resolveAdapter } from "@/lib/export/registry";
 import { resolveGenericConfig } from "@/lib/export/presets";
+import { isLive } from "@/lib/integrations/live-adapter";
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -84,12 +85,30 @@ export async function POST(req: NextRequest) {
   const settings = await getSettings();
   const targetId = getActiveTarget(settings);
   const adapter = resolveAdapter(targetId);
+
+  // This route only ever streams a FILE back — a live adapter (e.g. quickbooks-online) has no
+  // build()/bytes to download, it posts to an external API instead. Reject before doing any
+  // config resolution or db work, so a live active target never gets treated as "nothing to
+  // export" or silently marks anything exported.
+  if (isLive(adapter)) {
+    return NextResponse.json(
+      { error: "This target posts to QuickBooks — use Post to QuickBooks instead of Download." },
+      { status: 400 }
+    );
+  }
+
+  // Past the isLive() check, targetId can only be "sage-intacct" or one of the generic-CSV
+  // ids (every OTHER live target would also have returned above) — the cast below is safe by
+  // that runtime guard even though TS can't see it through resolveAdapter's return type.
+  //
   // Sage reads its own slice of exportConfig internally (buildSageExport / getExportConfigField),
   // so it only needs whatever raw slice is stored. The generic targets need a fully-resolved,
   // preset-backed GenericCsvConfig (resolveGenericConfig never throws — it falls back to the
   // target's preset when the saved slice is absent/half-written).
   const config =
-    targetId === "sage-intacct" ? getExportConfig(settings)["sage-intacct"] : resolveGenericConfig(settings, targetId);
+    targetId === "sage-intacct"
+      ? getExportConfig(settings)["sage-intacct"]
+      : resolveGenericConfig(settings, targetId as Exclude<typeof targetId, "sage-intacct" | "quickbooks-online">);
 
   try {
     const result = await adapter.build(data.reportIds, { settings, config, actorId: actor.id, reexport, targetId });

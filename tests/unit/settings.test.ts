@@ -38,7 +38,14 @@ describe("SETTINGS_KEYS", () => {
 
 describe("EXPORT_TARGET_IDS", () => {
   it("lists the known accounting-export targets, sage-intacct included", () => {
-    expect(EXPORT_TARGET_IDS).toEqual(["sage-intacct", "quickbooks", "xero", "netsuite", "custom-csv"]);
+    expect(EXPORT_TARGET_IDS).toEqual([
+      "sage-intacct",
+      "quickbooks",
+      "xero",
+      "netsuite",
+      "custom-csv",
+      "quickbooks-online",
+    ]);
   });
 });
 

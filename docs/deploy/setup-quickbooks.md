@@ -112,16 +112,23 @@ QBO_ENVIRONMENT=sandbox   # or "production"
 ## Verification
 
 1. On `/finance/export` with the target set to **QuickBooks Online (live
-   sync)**, the connection banner should read **Connected · realm
-   `<realm id>`** (QuickBooks' internal company id — the app has no way to
+   sync)**, the connection banner should show a green **Connected** badge,
+   followed by the QuickBooks realm (company) id — the app has no way to
    display the company's human-readable name today, only this id; see the
-   note in [../accounting-export.md](../accounting-export.md)).
-2. If you instead see an error page or a 403 from
-   `/api/finance/integrations/quickbooks/callback`, double-check the
-   redirect URI in step 5 matches `APP_URL` exactly (scheme + host) with
-   the `/api/finance/integrations/quickbooks/callback` suffix appended,
-   and that you approved the consent screen for the company you meant to
-   connect (sandbox vs. production).
+   note in [../accounting-export.md](../accounting-export.md).
+2. If you instead see a 403 from
+   `/api/finance/integrations/quickbooks/callback`, that's the callback's
+   OAuth state/CSRF check failing — not a redirect-URI problem (a
+   redirect-URI mismatch is caught by Intuit on its own consent screen,
+   before your browser ever reaches this app's callback). A 403 here
+   usually means cookies were blocked in the browser you used, or the
+   10-minute state cookie (set at the start of the connect flow) expired
+   before you finished the consent screen — retry the connect from
+   `/finance/export`. If the failure instead happens on Intuit's own
+   consent screen (before any redirect back to this app), double-check
+   the redirect URI in step 5 matches `APP_URL` exactly (scheme + host)
+   with the `/api/finance/integrations/quickbooks/callback` suffix
+   appended.
 3. For a full end-to-end check — configuring the connector, posting a real
    Bill, and voiding it — run through
    [smoke-quickbooks.md](./smoke-quickbooks.md) against a sandbox company

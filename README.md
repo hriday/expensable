@@ -16,7 +16,7 @@
 - **Reads receipts for you** — snap or forward one; it extracts the merchant, date, amounts, tax, and currency and suggests a category.
 - **Handles multiple currencies** — foreign receipts convert to your home currency, with the rate recorded.
 - **Routes approvals** — auto-approve small reports, single sign-off, or two-person approval, with escalation.
-- **Exports to your books** — a clean batch for your accounting system: Sage Intacct out of the box, plus a configurable CSV engine with QuickBooks/Xero/NetSuite presets.
+- **Exports to your books** — a clean batch for your accounting system: Sage Intacct out of the box, a configurable CSV engine with QuickBooks/Xero/NetSuite presets, and **live QuickBooks Online sync** that posts approved reports straight into QuickBooks as A/P bills over the API.
 - **Takes receipts from anywhere** — web upload, email-to-inbox, or SMS.
 
 A fresh install ships with **no company data** — you import your own categories, entities, and approval rules from **Admin → Configuration**.

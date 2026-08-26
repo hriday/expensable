@@ -303,6 +303,18 @@ export function buildAdapter(getClient: GetClient): LiveExportAdapter {
     },
 
     async void(reportId: string, ctx: ExportContext): Promise<void> {
+      // Self-dealing (SoD) — same owner-first check post() enforces, before ANY work: a FINANCE
+      // user must not void (reverse the ledger entry for) their own report. Checked first, only
+      // when ctx.actorId is set, and NOTHING is touched (no deleteBill, no ref delete, no
+      // exportedAt unset) when it trips.
+      const report = await db.expenseReport.findUnique({
+        where: { id: reportId },
+        select: { ownerId: true, name: true },
+      });
+      if (report && ctx.actorId && report.ownerId === ctx.actorId) {
+        throw new Error(`cannot void your own report: ${report.name}`);
+      }
+
       const ref = await db.accountingExportRef.findUnique({
         where: { reportId_provider: { reportId, provider: PROVIDER } },
       });

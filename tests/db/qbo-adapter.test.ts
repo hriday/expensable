@@ -319,6 +319,39 @@ describe("quickbooksOnlineAdapter.void", () => {
     const refreshed = await prisma.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
     expect(refreshed.exportedAt).not.toBeNull();
   });
+
+  it("self-dealing: a user cannot void their OWN report — no deleteBill, ref + exportedAt unchanged", async () => {
+    await ensureConnection();
+    const { owner, report } = await mkApprovedReport("6000");
+    const actor = await mkUser("actor");
+    const { client } = makeMockClient();
+    const adapter = buildAdapter(async () => client);
+
+    // Posted by someone else (post has its own self-dealing guard, so the owner can't post it).
+    await adapter.post([report.id], await ctxFor(actor.id));
+    const before = await prisma.accountingExportRef.findUniqueOrThrow({
+      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+    });
+
+    // The OWNER tries to void their own report → rejected, nothing touched.
+    await expect(adapter.void(report.id, await ctxFor(owner.id))).rejects.toThrow(/cannot void your own report/);
+
+    expect(client.deleteBill).not.toHaveBeenCalled();
+    const after = await prisma.accountingExportRef.findUnique({
+      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+    });
+    expect(after).not.toBeNull();
+    expect(after!.externalId).toBe(before.externalId);
+    expect(after!.status).toBe("posted");
+    const refreshed = await prisma.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
+    expect(refreshed.exportedAt).not.toBeNull();
+
+    // Sanity: no void audit row was written.
+    const voidAudits = await prisma.auditLog.findMany({
+      where: { targetType: "ExpenseReport", targetId: report.id, action: "report.quickbooks_void" },
+    });
+    expect(voidAudits).toHaveLength(0);
+  });
 });
 
 describe("quickbooksOnlineAdapter.validateConfig", () => {

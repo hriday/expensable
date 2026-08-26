@@ -11,6 +11,8 @@ import { defaultConfigFor, resolveGenericConfig, type GenericExportTargetId } fr
 import { FIELD_CATALOG } from "./adapters/generic-csv";
 import { getActiveTarget, getExportConfig, type Settings } from "@/lib/settings";
 import { isLive } from "@/lib/integrations/live-adapter";
+import { getConnection } from "@/lib/integrations/connection-store";
+import type { QboLiveConfig } from "@/lib/integrations/quickbooks/mapping";
 
 // One-line, target-neutral descriptions surfaced under the card's target header. Generic
 // (never client-specific — see tests/unit/no-client-data.test.ts).
@@ -89,8 +91,12 @@ export function exportSettingsCardProps(settings: Settings): ExportSettingsCardP
       ? (savedSlice as Record<string, unknown>)
       : {};
 
+  // Live target: previously always {} (a placeholder-only card had nothing to seed). Now the
+  // card renders a real QBO config form, so the saved slice (if any) is the form's starting
+  // values — same "whatever's stored, or {}" rule Sage's non-generic branch already uses below
+  // (savedSage), just under a different name here for readability at the call site.
   const initialConfig: Record<string, unknown> = live
-    ? {}
+    ? savedSage
     : isGeneric
       ? // resolveGenericConfig returns saved-if-valid else the preset — always a full, usable
         // GenericCsvConfig, so the generic form never opens on a broken/half-written config.
@@ -114,5 +120,33 @@ export function exportSettingsCardProps(settings: Settings): ExportSettingsCardP
     initialConfig,
     presetConfig,
     columnFieldOptions,
+  };
+}
+
+// Server prop builder for <QuickBooksPanel> (Task 10), the /finance/export live-connector
+// panel. Same rationale as exportSettingsCardProps above: connection-store.ts and getSettings
+// both reach into "@/lib/db", so the "use client" panel must never import them directly — this
+// runs at page-render time and hands the client a plain, fully-serializable object.
+//
+// Deliberately independent of the ACTIVE export target: /finance/export always knows whether
+// QuickBooks is connected and how it's configured, regardless of which target is selected right
+// now, so switching the dropdown to quickbooks-online client-side never needs a second
+// server round-trip just to learn connection state.
+export interface QuickBooksPanelProps {
+  connected: boolean;
+  realmId: string | null;
+  config: QboLiveConfig;
+}
+
+export async function quickbooksPanelProps(settings: Settings): Promise<QuickBooksPanelProps> {
+  const connection = await getConnection("quickbooks");
+  const slice = getExportConfig(settings)["quickbooks-online"];
+  const config = (
+    slice !== null && typeof slice === "object" && !Array.isArray(slice) ? slice : {}
+  ) as QboLiveConfig;
+  return {
+    connected: connection !== null && connection.status === "connected",
+    realmId: connection?.realmId ?? null,
+    config,
   };
 }

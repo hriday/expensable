@@ -4,6 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatMoney } from "@/lib/format";
 import { EXPORT_TARGET_IDS, type ExportTargetId } from "@/lib/export/targets";
+import { QuickBooksPanel } from "./QuickBooksPanel";
+// Type-only — settings-card-props.ts imports connection-store/db at runtime, but a `import
+// type` is fully erased at build time (same precedent as ExportSettingsCard.tsx importing
+// ExportSettingsCardProps from the same module), so this stays db-free in the client bundle.
+import type { QuickBooksPanelProps as QboServerProps } from "@/lib/export/settings-card-props";
 
 // Spec E Task 9: generalized from SageExport.tsx (Sage-only) into a target-agnostic view.
 // EXPORT_TARGET_IDS/ExportTargetId are imported from "@/lib/export/targets" (not
@@ -23,7 +28,8 @@ const TARGET_LABELS: Record<ExportTargetId, string> = {
 
 // Matches GET /api/finance/accounting-export's per-report shape exactly (owner is a
 // flattened displayName string, not {displayName} — read from the route, not assumed).
-type ReportRow = {
+// Exported so QuickBooksPanel.tsx (Task 10) can share this shape without redefining it.
+export type ReportRow = {
   id: string;
   name: string;
   owner: string;
@@ -83,7 +89,7 @@ function filenameFromContentDisposition(header: string | null, targetId: ExportT
   return `${targetId}-export-${new Date().toISOString().slice(0, 10)}.csv`;
 }
 
-export function ExportView({ initialTarget }: { initialTarget: ExportTargetId }) {
+export function ExportView({ initialTarget, qbo }: { initialTarget: ExportTargetId; qbo: QboServerProps }) {
   const [lists, setLists] = useState<Lists>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -345,54 +351,69 @@ export function ExportView({ initialTarget }: { initialTarget: ExportTargetId })
         {targetSaving && <span className="text-xs text-ink-3">Saving…</span>}
       </div>
 
-      <section className="mb-8">
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-lg font-medium">Exportable reports</h2>
-          <button
-            type="button"
-            disabled={busy || selectedExportable.size === 0}
-            onClick={() => handleExport([...selectedExportable], false)}
-            className="rounded bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground hover:opacity-90 disabled:opacity-50"
-          >
-            Download {TARGET_LABELS[target]} export
-          </button>
-        </div>
-        {!loading && lists.exportable.length === 0 ? (
-          <p className="rounded-xl bg-card p-6 text-sm text-ink-3 shadow-sm">
-            No approved reports awaiting export.
-          </p>
-        ) : (
-          <ReportsTable
-            rows={lists.exportable}
-            selected={selectedExportable}
-            onToggle={(id) => setSelectedExportable((s) => toggleId(s, id))}
-          />
-        )}
-      </section>
+      {target === "quickbooks-online" ? (
+        // Live target: no downloadable file — QuickBooksPanel owns its own connect/post/void
+        // flow against the exportable/exported lists this component already fetches.
+        <QuickBooksPanel
+          connected={qbo.connected}
+          realmId={qbo.realmId}
+          config={qbo.config}
+          lists={lists}
+          loading={loading}
+          onRefresh={refresh}
+        />
+      ) : (
+        <>
+          <section className="mb-8">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-lg font-medium">Exportable reports</h2>
+              <button
+                type="button"
+                disabled={busy || selectedExportable.size === 0}
+                onClick={() => handleExport([...selectedExportable], false)}
+                className="rounded bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground hover:opacity-90 disabled:opacity-50"
+              >
+                Download {TARGET_LABELS[target]} export
+              </button>
+            </div>
+            {!loading && lists.exportable.length === 0 ? (
+              <p className="rounded-xl bg-card p-6 text-sm text-ink-3 shadow-sm">
+                No approved reports awaiting export.
+              </p>
+            ) : (
+              <ReportsTable
+                rows={lists.exportable}
+                selected={selectedExportable}
+                onToggle={(id) => setSelectedExportable((s) => toggleId(s, id))}
+              />
+            )}
+          </section>
 
-      <section>
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-lg font-medium">Already exported</h2>
-          <button
-            type="button"
-            disabled={busy || selectedExported.size === 0}
-            onClick={() => handleExport([...selectedExported], true)}
-            className="rounded bg-card px-3 py-1.5 text-sm font-medium text-ink-2 shadow-sm hover:bg-inset disabled:opacity-50"
-          >
-            Re-download
-          </button>
-        </div>
-        {!loading && lists.exported.length === 0 ? (
-          <p className="rounded-xl bg-card p-6 text-sm text-ink-3 shadow-sm">No reports exported yet.</p>
-        ) : (
-          <ReportsTable
-            rows={lists.exported}
-            selected={selectedExported}
-            onToggle={(id) => setSelectedExported((s) => toggleId(s, id))}
-            showPaid
-          />
-        )}
-      </section>
+          <section>
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-lg font-medium">Already exported</h2>
+              <button
+                type="button"
+                disabled={busy || selectedExported.size === 0}
+                onClick={() => handleExport([...selectedExported], true)}
+                className="rounded bg-card px-3 py-1.5 text-sm font-medium text-ink-2 shadow-sm hover:bg-inset disabled:opacity-50"
+              >
+                Re-download
+              </button>
+            </div>
+            {!loading && lists.exported.length === 0 ? (
+              <p className="rounded-xl bg-card p-6 text-sm text-ink-3 shadow-sm">No reports exported yet.</p>
+            ) : (
+              <ReportsTable
+                rows={lists.exported}
+                selected={selectedExported}
+                onToggle={(id) => setSelectedExported((s) => toggleId(s, id))}
+                showPaid
+              />
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }

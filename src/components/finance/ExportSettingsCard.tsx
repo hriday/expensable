@@ -45,6 +45,19 @@ function asColumns(value: unknown): Column[] {
     .map((c) => ({ field: String(c.field ?? ""), header: String(c.header ?? "") }));
 }
 
+// QuickBooks live config's accountOverrides is a Record<glCode, accountId> — edited here as an
+// array of pairs (same add/remove/edit-row UX as the generic-CSV column mapper above), folded
+// back into an object only at save time (buildLivePatch, inside the "live" branch below).
+type OverridePair = { glCode: string; accountId: string };
+
+function asOverridePairs(value: unknown): OverridePair[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
+  return Object.entries(value as Record<string, unknown>).map(([glCode, accountId]) => ({
+    glCode,
+    accountId: typeof accountId === "string" ? accountId : String(accountId ?? ""),
+  }));
+}
+
 export function ExportSettingsCard({
   targetId,
   targetLabel,
@@ -62,14 +75,84 @@ export function ExportSettingsCard({
   // Called unconditionally (rules-of-hooks) even for a live target — config.columns is simply
   // absent there (initialConfig is {}) and asColumns(undefined) safely returns [].
   const columns = useMemo(() => asColumns(config.columns), [config.columns]);
+  // Same rationale, for the live target's accountOverrides (see OverridePair above) — an empty
+  // array for every non-live target, since their initialConfig never has this key.
+  const [overridePairs, setOverridePairs] = useState<OverridePair[]>(() => asOverridePairs(initialConfig.accountOverrides));
 
-  // Live target (e.g. quickbooks-online): there is no downloadable-file config to render here
-  // — configSchema/initialConfig are both empty ({}/[]) by construction (settings-card-props.ts
-  // never resolves a GenericCsvConfig for a live target). Render a minimal safe placeholder
-  // instead of the CSV form; a later task replaces this with the real live-connector config UI
-  // (connect/auth, mapping, etc.) on its own page. Placed after every hook call above so no
-  // hook is ever called conditionally.
+  // Live target (e.g. quickbooks-online): no downloadable-file config — this is the real QBO
+  // config form (vendor mode, tax/account defaults, GL-code → account overrides), saved via the
+  // same POST /api/finance/rules route the CSV form below uses (adapter-validated). Placed
+  // after every hook call above so no hook is ever called conditionally; `update` (used below)
+  // is a hoisted function declaration, safe to call here even though it's defined later in this
+  // component's source.
   if (kind === "live") {
+    const payeeMode = typeof config.payeeMode === "string" && config.payeeMode !== "" ? config.payeeMode : "per-employee";
+    const singleVendorId = typeof config.singleVendorId === "string" ? config.singleVendorId : "";
+    const defaultTaxCodeId = typeof config.defaultTaxCodeId === "string" ? config.defaultTaxCodeId : "";
+    const apAccountId = typeof config.apAccountId === "string" ? config.apAccountId : "";
+
+    const addOverride = () => {
+      setOverridePairs((prev) => [...prev, { glCode: "", accountId: "" }]);
+      setSaved(false);
+    };
+    const removeOverride = (i: number) => {
+      setOverridePairs((prev) => prev.filter((_, idx) => idx !== i));
+      setSaved(false);
+    };
+    const updateOverride = (i: number, patch: Partial<OverridePair>) => {
+      setOverridePairs((prev) => prev.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
+      setSaved(false);
+    };
+
+    // Always includes payeeMode (the adapter's validateConfig requires it on every save — the
+    // rules route validates this raw patch BEFORE merging it onto the stored config, so a save
+    // that omitted it would fail validation even though a value was saved earlier). Text fields
+    // follow the same "blank means leave whatever's stored untouched" convention as buildPatch
+    // below, except singleVendorId, which is always sent while in single mode so a blank value
+    // surfaces the adapter's own "required in single payee mode" error inline instead of
+    // silently keeping a stale id.
+    function buildLivePatch(): Record<string, unknown> {
+      const patch: Record<string, unknown> = { payeeMode };
+      const single = singleVendorId.trim();
+      if (payeeMode === "single" || single !== "") patch.singleVendorId = single;
+      const tax = defaultTaxCodeId.trim();
+      if (tax !== "") patch.defaultTaxCodeId = tax;
+      const ap = apAccountId.trim();
+      if (ap !== "") patch.apAccountId = ap;
+      const overrides: Record<string, string> = {};
+      for (const pair of overridePairs) {
+        const glCode = pair.glCode.trim();
+        const accountId = pair.accountId.trim();
+        if (glCode !== "" && accountId !== "") overrides[glCode] = accountId;
+      }
+      if (Object.keys(overrides).length > 0) patch.accountOverrides = overrides;
+      return patch;
+    }
+
+    async function saveLive(e: React.FormEvent) {
+      e.preventDefault();
+      setSaving(true);
+      setSaved(false);
+      setError(null);
+      try {
+        const res = await fetch("/api/finance/rules", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targetId, config: buildLivePatch() }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || data === null) {
+          setError(data?.error ?? "Request failed — your session may have expired; reload the page.");
+          return;
+        }
+        setSaved(true);
+      } catch {
+        setError("Request failed — check your connection.");
+      } finally {
+        setSaving(false);
+      }
+    }
+
     return (
       <section className="max-w-2xl">
         <header className="mb-4">
@@ -79,11 +162,127 @@ export function ExportSettingsCard({
           </div>
           <p className="mt-1 text-sm text-ink-3">{targetDescription}</p>
         </header>
-        <div className={GROUP_CLASS}>
-          <p className="text-sm text-ink-2">
-            {targetLabel} is a live connector — connect and configure it on the Export page, not here.
-          </p>
-        </div>
+
+        {error && <p className="mb-4 whitespace-pre-wrap rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+
+        <p className="mb-4 text-sm text-ink-3">
+          Connect and post reports on the{" "}
+          <a href="/finance/export" className="text-brand-link hover:underline">
+            Export page
+          </a>
+          . This form only controls how QuickBooks Bills get built.
+        </p>
+
+        <form onSubmit={saveLive} className="flex flex-col gap-5">
+          <div className={GROUP_CLASS}>
+            <h3 className="mb-3 text-sm font-semibold text-ink-1">Vendor</h3>
+            <div className="flex flex-col gap-4">
+              <label className={LABEL_CLASS}>
+                Vendor mode
+                <select className={INPUT_CLASS} value={payeeMode} onChange={(e) => update("payeeMode", e.target.value)}>
+                  <option value="per-employee">A vendor per employee (find-or-create)</option>
+                  <option value="single">One shared vendor for every report</option>
+                </select>
+              </label>
+              {payeeMode === "single" && (
+                <label className={LABEL_CLASS}>
+                  Single vendor id
+                  <input
+                    className={INPUT_CLASS}
+                    type="text"
+                    value={singleVendorId}
+                    onChange={(e) => update("singleVendorId", e.target.value)}
+                  />
+                  <span className="mt-1 block text-xs text-ink-3">
+                    Required in single-vendor mode: the QuickBooks Vendor Id every Bill is posted to.
+                  </span>
+                </label>
+              )}
+            </div>
+          </div>
+
+          <div className={GROUP_CLASS}>
+            <h3 className="mb-3 text-sm font-semibold text-ink-1">Tax &amp; accounts</h3>
+            <div className="flex flex-col gap-4">
+              <label className={LABEL_CLASS}>
+                Default tax code id
+                <input
+                  className={INPUT_CLASS}
+                  type="text"
+                  value={defaultTaxCodeId}
+                  onChange={(e) => update("defaultTaxCodeId", e.target.value)}
+                />
+                <span className="mt-1 block text-xs text-ink-3">Optional QuickBooks TaxCode applied to every Bill line.</span>
+              </label>
+              <label className={LABEL_CLASS}>
+                A/P account id
+                <input
+                  className={INPUT_CLASS}
+                  type="text"
+                  value={apAccountId}
+                  onChange={(e) => update("apAccountId", e.target.value)}
+                />
+                <span className="mt-1 block text-xs text-ink-3">
+                  Optional Accounts Payable account the Bill posts to (defaults to QuickBooks&apos; own).
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div className={GROUP_CLASS}>
+            <h3 className="mb-1 text-sm font-semibold text-ink-1">Account overrides</h3>
+            <p className="mb-3 text-xs text-ink-3">
+              Maps a receipt&apos;s GL code straight to a QuickBooks account id, skipping the auto-match by account
+              number/name.
+            </p>
+            <div className="flex flex-col gap-2">
+              {overridePairs.length === 0 && (
+                <p className="text-xs text-ink-3">No overrides — every GL code auto-matches by account number or name.</p>
+              )}
+              {overridePairs.map((pair, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <input
+                    className="w-1/2 rounded border border-line bg-card p-2 text-sm text-ink-1"
+                    value={pair.glCode}
+                    placeholder="GL code"
+                    onChange={(e) => updateOverride(i, { glCode: e.target.value })}
+                  />
+                  <input
+                    className="w-1/2 rounded border border-line bg-card p-2 text-sm text-ink-1"
+                    value={pair.accountId}
+                    placeholder="QuickBooks account id"
+                    onChange={(e) => updateOverride(i, { accountId: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Remove override"
+                    onClick={() => removeOverride(i)}
+                    className="rounded border border-line px-2 py-1 text-xs text-red-700 hover:bg-red-50"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={addOverride}
+              className="mt-3 rounded bg-inset px-3 py-1.5 text-xs font-medium text-ink-2 hover:opacity-90"
+            >
+              + Add override
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              disabled={saving}
+              className="rounded bg-brand px-4 py-2 text-sm font-medium text-brand-foreground hover:opacity-90 disabled:opacity-50"
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+            {saved && <span className="text-sm text-status-success">Saved!</span>}
+          </div>
+        </form>
       </section>
     );
   }

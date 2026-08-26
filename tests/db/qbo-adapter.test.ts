@@ -227,7 +227,7 @@ describe("quickbooksOnlineAdapter.post", () => {
     // Simulate "crash after create": a prior attempt already created the Bill in QBO (its
     // requestid is now on record) but crashed before writing the ref — so our side has NO ref
     // and exportedAt is still null. Prime the mock exactly as that first attempt would have.
-    const primed = await client.createBill({}, deriveRequestId(report.id));
+    const primed = await client.createBill({}, deriveRequestId(report.id, 0));
     expect(primed.id).toBe("42");
     expect(createdBills.size).toBe(1);
     expect(
@@ -282,6 +282,42 @@ describe("quickbooksOnlineAdapter.void", () => {
     });
     expect(audits).toHaveLength(1);
     expect(audits[0].actorId).toBe(actor.id);
+  });
+
+  it("void-to-redo: a re-post after a void uses a fresh requestid and creates a NEW Bill + ref", async () => {
+    await ensureConnection();
+    const { report } = await mkApprovedReport("6000");
+    const actor = await mkUser("actor");
+    const { client, createdBills } = makeMockClient();
+    const adapter = buildAdapter(async () => client);
+
+    // First post → Bill 42 (generation 0, no prior voids).
+    const first = await adapter.post([report.id], await ctxFor(actor.id));
+    expect(first[0]).toMatchObject({ ok: true, externalId: "42" });
+
+    // Void it — the report now has one report.quickbooks_void audit row.
+    await adapter.void(report.id, await ctxFor(actor.id));
+
+    // Re-post → generation 1 → DIFFERENT requestid → a brand-new Bill (43), not the deleted one.
+    const second = await adapter.post([report.id], await ctxFor(actor.id));
+    expect(second[0].ok).toBe(true);
+    expect(second[0].externalId).toBe("43");
+    expect(second[0].externalId).not.toBe(first[0].externalId);
+    expect(createdBills.size).toBe(2); // two DISTINCT Bills created across the two generations
+
+    // The two createBill calls used different requestids (the whole point of the generation).
+    const requestIds = vi.mocked(client.createBill).mock.calls.map((c) => c[1]);
+    expect(requestIds).toHaveLength(2);
+    expect(requestIds[0]).not.toBe(requestIds[1]);
+
+    // A fresh, single ref pointing at the new Bill; exportedAt re-stamped.
+    const ref = await prisma.accountingExportRef.findUniqueOrThrow({
+      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+    });
+    expect(ref.externalId).toBe("43");
+    expect(ref.status).toBe("posted");
+    const refreshed = await prisma.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
+    expect(refreshed.exportedAt).not.toBeNull();
   });
 });
 

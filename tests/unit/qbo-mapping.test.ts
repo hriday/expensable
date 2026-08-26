@@ -76,16 +76,20 @@ describe("resolveAccounts", () => {
 });
 
 describe("deriveRequestId", () => {
-  it("is stable for the same reportId", () => {
-    expect(deriveRequestId("report-1")).toBe(deriveRequestId("report-1"));
+  it("is stable for the same reportId + generation", () => {
+    expect(deriveRequestId("report-1", 0)).toBe(deriveRequestId("report-1", 0));
   });
 
   it("differs across ids", () => {
-    expect(deriveRequestId("report-1")).not.toBe(deriveRequestId("report-2"));
+    expect(deriveRequestId("report-1", 0)).not.toBe(deriveRequestId("report-2", 0));
+  });
+
+  it("differs across generations for the same id (so a re-post after a void gets a fresh Bill)", () => {
+    expect(deriveRequestId("report-1", 0)).not.toBe(deriveRequestId("report-1", 1));
   });
 
   it("is 32 hex chars", () => {
-    expect(deriveRequestId("report-1")).toMatch(/^[0-9a-f]{32}$/);
+    expect(deriveRequestId("report-1", 0)).toMatch(/^[0-9a-f]{32}$/);
   });
 });
 

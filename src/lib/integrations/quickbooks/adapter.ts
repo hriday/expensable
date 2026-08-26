@@ -210,7 +210,16 @@ async function postOne(
   // Deterministic requestid — Intuit dedupes a retried create-bill by requestid within a
   // rolling window, so a crash between here and the ref write below is safe to retry: the
   // re-post's createBill returns the SAME Bill instead of a duplicate.
-  const bill = await client.createBill(billInput, deriveRequestId(reportId));
+  //
+  // The requestid is keyed by reportId AND a "post generation" = the count of prior voids for
+  // this report. A network retry of the SAME post attempt (no void in between) sees the same
+  // void-count → same requestid → Intuit dedup → no duplicate Bill (idempotency preserved). But
+  // a re-post AFTER a void() sees an incremented void-count → a NEW requestid → a FRESH Bill,
+  // instead of hitting Intuit's dedup window and getting the original (now-deleted) Bill back.
+  const generation = await db.auditLog.count({
+    where: { targetType: "ExpenseReport", targetId: reportId, action: "report.quickbooks_void" },
+  });
+  const bill = await client.createBill(billInput, deriveRequestId(reportId, generation));
 
   await db.$transaction(async (tx) => {
     // Count-checked atomic stamp (skipped on reexport, like Sage): re-assert exportedAt: null

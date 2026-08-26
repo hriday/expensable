@@ -143,10 +143,20 @@ export function buildBillInput(args: {
 }
 
 /**
- * Deterministic Intuit `requestid` for a report's create-bill call — same reportId always
- * yields the same requestid, so a retried/duplicated create-bill request against Intuit's API
- * is naturally deduplicated (Intuit dedupes by requestid within a rolling window).
+ * Deterministic Intuit `requestid` for a report's create-bill call. Keyed by reportId AND a
+ * "post generation" so that:
+ *  - within one generation, the SAME (reportId, generation) always yields the SAME requestid —
+ *    a retried/duplicated create-bill (e.g. a network retry of the same post attempt) is
+ *    naturally deduplicated by Intuit (which dedupes by requestid within a rolling window), so
+ *    no duplicate Bill; and
+ *  - a NEW generation yields a DIFFERENT requestid, so a re-post AFTER a void reliably creates a
+ *    FRESH Bill instead of hitting Intuit's dedup window and getting the original (now-deleted)
+ *    Bill back. The adapter derives the generation from the report's prior void count (Task 7).
  */
-export function deriveRequestId(reportId: string): string {
-  return crypto.createHash("sha256").update("qbo-bill:" + reportId).digest("hex").slice(0, 32);
+export function deriveRequestId(reportId: string, generation: number): string {
+  return crypto
+    .createHash("sha256")
+    .update("qbo-bill:" + reportId + ":" + generation)
+    .digest("hex")
+    .slice(0, 32);
 }

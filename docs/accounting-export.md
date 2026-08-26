@@ -14,7 +14,11 @@ export settings in bulk, see [`docs/configuration.md`](./configuration.md).
 
 Every export target — Sage Intacct, QuickBooks, Xero, NetSuite, or a fully
 custom CSV — plugs into the same `ExportAdapter` interface
-(`src/lib/export/adapter.ts`):
+(`src/lib/export/adapter.ts`). One target, `quickbooks-online`, is
+different in kind: instead of building a downloadable file it posts
+directly to an external API. See Section 9 ("Live connectors") for that
+one; the rest of this section covers the file-building `ExportAdapter`
+shape every other target uses.
 
 ```ts
 interface ExportAdapter {
@@ -324,3 +328,111 @@ where finance toggles this per report.
   persisting). Changing the active target elsewhere changes which
   adapter's form these two pages render.
 - **`/admin/categories`** — per-category `glCode`.
+
+## 9. Live connectors (QuickBooks Online)
+
+Every target in Sections 1–8 downloads a file — Finance uploads or imports
+it into the accounting system by hand. `quickbooks-online` ("QuickBooks
+Online — live sync") is a different kind of target entirely: it posts
+straight into a connected QuickBooks Online company over the API, no file
+in between. It resolves to a `LiveExportAdapter`
+(`src/lib/integrations/live-adapter.ts`), the second shape the registry
+(`src/lib/export/registry.ts`) can return alongside the file-building
+`ExportAdapter` — `post()`/`void()` instead of `build()`. It is a distinct
+target id from the `quickbooks` CSV preset (Section 3): the two coexist,
+picked independently from the same **Accounting target** dropdown on
+`/finance/export`, and nothing about configuring one affects the other.
+
+For connecting an Intuit Developer app and setting
+`QBO_CLIENT_ID`/`QBO_CLIENT_SECRET`/`QBO_ENVIRONMENT`, see
+[`docs/deploy/setup-quickbooks.md`](./deploy/setup-quickbooks.md). For a
+manual end-to-end sandbox checklist (connect, configure, post, verify,
+void, re-post), see
+[`docs/deploy/smoke-quickbooks.md`](./deploy/smoke-quickbooks.md).
+
+### The Bill / reimbursement model
+
+One approved report becomes one QuickBooks **Bill** (an A/P transaction —
+`src/lib/integrations/quickbooks/mapping.ts`'s `buildBillInput`), not an
+Expense or a Journal Entry: the connector models reimbursing an employee as
+owing them money, the same way Sage Intacct's bill-import CSV does. Each
+approved receipt on the report becomes one Bill line
+(`AccountBasedExpenseLineDetail`), with `Amount` taken from the receipt's
+`cadAmount` — never the receipt's original-currency amount.
+
+### Payee (vendor)
+
+The Bill's `VendorRef` is resolved by a configurable **payee mode**
+(`QboLiveConfig.payeeMode`, set on **Finance → Rules**'s QuickBooks
+settings form):
+
+- **Per-employee** (default) — find-or-create a QuickBooks Vendor named
+  after the report owner (`resolveVendorId` looks up by email, falling
+  back to display name, and creates one if none exists).
+- **Single** — every report bills one configured `singleVendorId`. Useful
+  when Finance would rather reconcile reimbursements against one shared
+  vendor than maintain a Vendor per employee in QuickBooks.
+
+### GL code → account mapping, fail-closed
+
+Each receipt's `Category.glCode` (the same field the CSV targets use — see
+Section 6) is resolved to a QuickBooks account id by `resolveAccounts`:
+first any configured **account override** (`glCode` → account id, set in
+the settings form), then auto-match by the account's `AcctNum`, then by
+its `Name`. This is deliberately **fail-closed**: any distinct `glCode`
+across the batch — including a receipt with no `glCode` at all — that
+doesn't resolve to an account throws before anything is posted, listing
+every unmatched code in one error. Nothing partial is ever created; an
+unmapped code blocks the whole post rather than silently dropping a line
+or guessing an account.
+
+### Currency and v1 tax simplification
+
+Every Bill posts in **CAD** (`CurrencyRef: CAD`, `Amount` from
+`cadAmount`), matching every other export adapter's CAD convention. The
+connector requires the app's own `homeCurrency` setting to be CAD and
+fails closed with a clear error otherwise — there is currently no way to
+verify the connected QuickBooks company's own base currency (the client
+has no CompanyInfo query yet), so this is the one check the app can make.
+
+Tax is intentionally simplified for v1: each Bill line posts the receipt's
+**gross** CAD amount plus a single configurable **default tax code**
+(`GlobalTaxCalculation: TaxExcluded`, `defaultTaxCodeId` in the settings
+form) — QuickBooks' own tax engine does not compute or track GST/HST/QST
+or ITC detail for these Bills. Expensable remains the authoritative source
+for tax detail (the `taxCad`/`reclaimableCad`/`jurisdiction` fields
+available to the CSV targets in Section 5 are not posted into QuickBooks
+by this connector at all). An optional `apAccountId` can pin the Bill to a
+specific Accounts Payable account instead of QuickBooks' default.
+
+### Idempotency, refs, and void-to-redo
+
+Posting a report stamps `exportedAt`, writes an `AccountingExportRef`
+(the QuickBooks Bill id + `SyncToken`), and writes an audit log row, all in
+one transaction — the same already-exported guard and self-dealing check
+(a FINANCE/ADMIN actor can't post their own report) every other export
+path enforces. A deterministic Intuit `requestid`, derived from the report
+id, means a retried create-Bill call after a crash returns the same Bill
+rather than creating a duplicate.
+
+An already-posted report is blocked from posting again — to redo one,
+click **Void** (`/finance/export`'s QuickBooks panel): this deletes the
+Bill in QuickBooks and clears the local export ref and `exportedAt`,
+returning the report to "Exportable" so it can be posted fresh with a new
+Bill. There is no partial-edit path — void, then re-post, is the only way
+to correct an already-posted report.
+
+### Known limitations (v1)
+
+- **Single connection.** One QuickBooks company connected at a time, app-
+  wide — no per-entity or multi-company routing.
+- **Synchronous posting.** `post()` calls QuickBooks inline from the
+  request; there's no background retry queue if Intuit is slow or briefly
+  down (a failed report in a batch surfaces its own error and can be
+  retried from the UI, but the call itself is not queued).
+- **CAD-only.** See above — v1 does not support a non-CAD home currency.
+- **No live company name.** The UI shows the connected company only as its
+  QuickBooks **realm id**, not a human-readable company name (no
+  CompanyInfo lookup yet).
+- **Xero and NetSuite are not live connectors.** Only the CSV presets exist
+  for those (Section 3); this section describes QuickBooks Online only.

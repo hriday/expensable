@@ -4,7 +4,15 @@ import path from "node:path";
 import { PrismaClient, ReportStatus } from "@prisma/client";
 
 const db = new PrismaClient();
-afterAll(() => db.$disconnect());
+afterAll(async () => {
+  // The last test in this file leaves exportConfig/activeExportTarget rows behind (only
+  // beforeEach cleans, before each test in THIS file) — without this, whichever db test file
+  // runs next (vitest's sequencer order isn't stably alphabetical) inherits stale rows and a
+  // test asserting a fresh Settings row (e.g. admin-categories.test.ts's "returns null for
+  // unset keys") fails on unrelated cross-file pollution.
+  await db.appSetting.deleteMany({ where: { key: { in: [...LEGACY_SAGE_KEYS, "exportConfig", "activeExportTarget"] } } });
+  await db.$disconnect();
+});
 
 // Task 3 (Spec E "pluggable accounting exports"): reads and replays the ACTUAL hand-authored
 // migration.sql (not a duplicated copy of its statements) — `prisma db push --force-reset`

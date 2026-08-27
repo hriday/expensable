@@ -35,4 +35,16 @@ describe("connection store", () => {
     expect(got!.accessToken).toBe("AT2");
     expect(got!.refreshToken).toBe("RT2");
   });
+  it("stores and returns orgName when provided (Xero tenant name)", async () => {
+    await disconnect("xero");
+    await saveConnection("xero", "T1", toks, null, "Demo Org Ltd");
+    const got = await getConnection("xero");
+    expect(got!.orgName).toBe("Demo Org Ltd");
+    await disconnect("xero");
+  });
+  it("defaults orgName to null when omitted (QBO-style call)", async () => {
+    await saveConnection("quickbooks", "R1", toks, null);
+    const got = await getConnection("quickbooks");
+    expect(got!.orgName).toBeNull();
+  });
 });

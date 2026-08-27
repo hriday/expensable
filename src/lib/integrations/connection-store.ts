@@ -11,16 +11,17 @@ export type Tokens = { accessToken: string; refreshToken: string; accessExpiresA
 export type DecryptedConnection = {
   id: string; provider: string; realmId: string;
   accessToken: string; refreshToken: string; accessExpiresAt: Date; refreshExpiresAt: Date | null; status: string;
+  orgName: string | null;
 };
 
-export async function saveConnection(provider: string, realmId: string, t: Tokens, actorId: string | null): Promise<{ id: string }> {
+export async function saveConnection(provider: string, realmId: string, t: Tokens, actorId: string | null, orgName: string | null = null): Promise<{ id: string }> {
   // v1: single connection per provider. A fresh id is needed for the aad, so delete+create
   // (rather than upsert) keeps the aad bound to the row id.
   await db.accountingConnection.deleteMany({ where: { provider } });
   const created = await db.accountingConnection.create({
     data: {
       provider, realmId, accessToken: "", refreshToken: "", accessExpiresAt: t.accessExpiresAt,
-      refreshExpiresAt: t.refreshExpiresAt ?? null, status: "connected", connectedById: actorId,
+      refreshExpiresAt: t.refreshExpiresAt ?? null, status: "connected", connectedById: actorId, orgName,
     },
   });
   await updateTokensRow(created.id, t);
@@ -49,7 +50,7 @@ export async function getConnection(provider: string): Promise<DecryptedConnecti
   if (!row) return null;
   return {
     id: row.id, provider: row.provider, realmId: row.realmId, status: row.status,
-    accessExpiresAt: row.accessExpiresAt, refreshExpiresAt: row.refreshExpiresAt,
+    accessExpiresAt: row.accessExpiresAt, refreshExpiresAt: row.refreshExpiresAt, orgName: row.orgName,
     accessToken: decryptField(row.accessToken, connAad(row.id, "access")),
     refreshToken: decryptField(row.refreshToken, connAad(row.id, "refresh")),
   };

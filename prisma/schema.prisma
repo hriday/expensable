@@ -467,6 +467,7 @@ model AccountingConnection {
   accessExpiresAt  DateTime
   refreshExpiresAt DateTime?
   status           String // "connected" | "expired" | "disconnected"
+  orgName          String? // provider org/tenant name (e.g. Xero tenant name from GET /connections)
   connectedById    String?
   connectedBy      User?     @relation(fields: [connectedById], references: [id])
   createdAt        DateTime  @default(now())

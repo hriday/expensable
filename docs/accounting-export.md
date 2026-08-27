@@ -14,11 +14,11 @@ export settings in bulk, see [`docs/configuration.md`](./configuration.md).
 
 Every export target — Sage Intacct, QuickBooks, Xero, NetSuite, or a fully
 custom CSV — plugs into the same `ExportAdapter` interface
-(`src/lib/export/adapter.ts`). One target, `quickbooks-online`, is
-different in kind: instead of building a downloadable file it posts
-directly to an external API. See Section 9 ("Live connectors") for that
-one; the rest of this section covers the file-building `ExportAdapter`
-shape every other target uses.
+(`src/lib/export/adapter.ts`). Two targets, `quickbooks-online` and
+`xero-online`, are different in kind: instead of building a downloadable
+file they post directly to an external API. See Sections 9–10 ("Live
+connectors") for those two; the rest of this section covers the
+file-building `ExportAdapter` shape every other target uses.
 
 ```ts
 interface ExportAdapter {
@@ -48,12 +48,14 @@ interface ExportAdapter {
 `src/lib/export/registry.ts` maps each target id to its adapter:
 
 ```ts
-const REGISTRY: Record<ExportTargetId, ExportAdapter> = {
+const REGISTRY: Record<ExportTargetId, ExportAdapter | LiveExportAdapter> = {
   "sage-intacct": sageIntacctAdapter,
   quickbooks: genericCsvAdapter,
   xero: genericCsvAdapter,
   netsuite: genericCsvAdapter,
   "custom-csv": genericCsvAdapter,
+  "quickbooks-online": quickbooksOnlineAdapter,
+  "xero-online": xeroOnlineAdapter,
 };
 ```
 
@@ -66,7 +68,10 @@ Sage Intacct is the one target with its own bespoke adapter and CSV shape.
 `src/lib/export/targets.ts` is the source of truth for the target id list:
 
 ```ts
-EXPORT_TARGET_IDS = ["sage-intacct", "quickbooks", "xero", "netsuite", "custom-csv"]
+EXPORT_TARGET_IDS = [
+  "sage-intacct", "quickbooks", "xero", "netsuite", "custom-csv",
+  "quickbooks-online", "xero-online",
+]
 DEFAULT_EXPORT_TARGET = "sage-intacct"
 ```
 
@@ -333,15 +338,17 @@ where finance toggles this per report.
 
 Every target in Sections 1–8 downloads a file — Finance uploads or imports
 it into the accounting system by hand. `quickbooks-online` ("QuickBooks
-Online — live sync") is a different kind of target entirely: it posts
-straight into a connected QuickBooks Online company over the API, no file
-in between. It resolves to a `LiveExportAdapter`
-(`src/lib/integrations/live-adapter.ts`), the second shape the registry
-(`src/lib/export/registry.ts`) can return alongside the file-building
-`ExportAdapter` — `post()`/`void()` instead of `build()`. It is a distinct
-target id from the `quickbooks` CSV preset (Section 3): the two coexist,
-picked independently from the same **Accounting target** dropdown on
-`/finance/export`, and nothing about configuring one affects the other.
+Online — live sync") and `xero-online` (Section 10) are a different kind
+of target entirely: each posts straight into a connected
+accounting company/organisation over the API, no file in between. Both
+resolve to a `LiveExportAdapter` (`src/lib/integrations/live-adapter.ts`),
+the second shape the registry (`src/lib/export/registry.ts`) can return
+alongside the file-building `ExportAdapter` — `post()`/`void()` instead of
+`build()`. `quickbooks-online` is a distinct target id from the
+`quickbooks` CSV preset (Section 3): the two coexist, picked independently
+from the same **Accounting target** dropdown on `/finance/export`, and
+nothing about configuring one affects the other. This section covers
+QuickBooks Online only — see Section 10 for the equivalent Xero connector.
 
 For connecting an Intuit Developer app and setting
 `QBO_CLIENT_ID`/`QBO_CLIENT_SECRET`/`QBO_ENVIRONMENT`, see
@@ -433,6 +440,139 @@ to correct an already-posted report.
 - **CAD-only.** See above — v1 does not support a non-CAD home currency.
 - **No live company name.** The UI shows the connected company only as its
   QuickBooks **realm id**, not a human-readable company name (no
-  CompanyInfo lookup yet).
-- **Xero and NetSuite are not live connectors.** Only the CSV presets exist
-  for those (Section 3); this section describes QuickBooks Online only.
+  CompanyInfo lookup yet). (Xero's live connector — Section 10 — differs
+  here: it shows a real organisation name.)
+- **NetSuite is not a live connector.** Only the CSV preset exists for it
+  (Section 3). Xero *is* a live connector as of Section 10 below.
+
+## 10. Live connectors (Xero)
+
+`xero-online` ("Xero (live sync)" on **Finance → Rules**'s settings header;
+just "Xero" — indistinguishably from the `xero` CSV preset — on the
+**Accounting target** dropdown itself) is the same kind of target as
+`quickbooks-online` above: it posts straight into a connected Xero
+organisation over the API instead of building a downloadable file. It
+resolves to its own `LiveExportAdapter`
+(`src/lib/integrations/xero/adapter.ts`'s `xeroOnlineAdapter`). It is a
+distinct target id from the `xero` CSV preset (Section 3): the two coexist,
+picked independently from the same dropdown on `/finance/export` (see the
+label-collision note above — check that the page shows a **Connect Xero**
+button, not a Download button, to confirm you picked the live target), and
+nothing about configuring one affects the other.
+
+For connecting a Xero Developer app and setting
+`XERO_CLIENT_ID`/`XERO_CLIENT_SECRET`, see
+[`docs/deploy/setup-xero.md`](./deploy/setup-xero.md). For a manual
+end-to-end Demo Company checklist (connect, configure, post, verify, void,
+re-post), see [`docs/deploy/smoke-xero.md`](./deploy/smoke-xero.md).
+
+### The Invoice / reimbursement model
+
+One approved report becomes one Xero **Invoice** with `Type: "ACCPAY"` (an
+A/P transaction — Xero's own UI surfaces an ACCPAY invoice as a "bill", the
+same concept as a QuickBooks Bill) — `src/lib/integrations/xero/mapping.ts`'s
+`buildInvoiceInput`. Like QuickBooks, the connector models reimbursing an
+employee as owing them money rather than as a Journal Entry. Each approved
+receipt on the report becomes one Xero `LineItem`, with `UnitAmount` taken
+from the receipt's `cadAmount` — never the receipt's original-currency
+amount — and `Quantity` always `1`. Every posted invoice is created with
+`Status: "AUTHORISED"` (Xero's "ready to be paid/reported" state, not a
+draft).
+
+### Payee (contact)
+
+The invoice's `Contact` is resolved by a configurable **contact mode**
+(`XeroLiveConfig.payeeMode`, set on **Finance → Rules**'s Xero settings
+form) — the exact same two-mode shape as QuickBooks' vendor mode, renamed
+for Xero's terminology:
+
+- **Per-employee** (default) — find-or-create a Xero Contact named after the
+  report owner (`resolveContactId` looks the owner up by email when set,
+  else by display name — `findContact` queries Xero for a Contact whose
+  `Name` *or* `EmailAddress` matches that one value — and creates a Contact
+  if none is found).
+- **Single** — every report bills one configured `singleContactId` (a Xero
+  `ContactID`). Useful when Finance would rather reconcile reimbursements
+  against one shared contact than maintain a Contact per employee in Xero.
+
+### GL code → account mapping, fail-closed
+
+Each receipt's `Category.glCode` (the same field the CSV targets use — see
+Section 6) is resolved directly to a Xero `AccountCode` by `resolveAccounts`:
+first any configured **account override** (`glCode` → account code, set in
+the settings form), otherwise the `glCode` itself is validated as-is against
+the connected organisation's chart of accounts (`queryAccounts()`'s account
+`code`s). Unlike QuickBooks' `resolveAccounts` (which also tries a
+name-based fallback), Xero's only recognizes an **exact account-code
+match** — there is no name-based auto-match here. This is deliberately
+**fail-closed**, same as QuickBooks: any distinct `glCode` across the batch
+— including a receipt with no `glCode` at all — that doesn't resolve to a
+known account code throws before anything is posted, listing every
+unmatched code in one error (`Xero account mapping failed — unmatched
+glCode(s): …`). Nothing partial is ever created; an unmapped code blocks
+the whole post rather than silently dropping a line or guessing an account.
+
+### Currency and v1 tax simplification
+
+Every invoice posts in **CAD** (`CurrencyCode: "CAD"`, `UnitAmount` from
+`cadAmount`), matching every other export adapter's CAD convention. The
+connector requires the app's own `homeCurrency` setting to be CAD and fails
+closed with a clear error otherwise — there is currently no way to verify
+the connected Xero organisation's own base currency (the client has no
+organisation-info query yet), so this is the one check the app can make.
+
+Tax is intentionally simplified for v1, the same way as QuickBooks: each
+invoice line posts the receipt's **gross** CAD amount plus a single
+configurable default **`TaxType`** (`defaultTaxType` in the settings form,
+falling back to `NONE` when unset) — Xero's own tax engine does not compute
+or track GST/HST/QST or ITC detail for these invoices. Expensable remains
+the authoritative source for tax detail (the `taxCad`/`reclaimableCad`/
+`jurisdiction` fields available to the CSV targets in Section 5 are not
+posted into Xero by this connector at all).
+
+### Idempotency, refs, and void-to-redo
+
+Posting a report stamps `exportedAt`, writes an `AccountingExportRef` (the
+Xero Invoice id), and writes an audit log row, all in one transaction — the
+same already-exported guard and self-dealing check (a FINANCE/ADMIN actor
+can't post or void their own report) every other export path enforces. A
+deterministic Xero `Idempotency-Key` header, derived from the report id
+*and* a "post generation" (the count of prior voids for that report —
+`deriveIdempotencyKey`), means a retried create-invoice call after a crash
+returns the same Invoice rather than creating a duplicate — and, critically,
+that a re-post *after* a void gets a fresh key (a new generation), so it
+creates a brand-new Invoice instead of Xero's dedup window handing back the
+original, now-voided one.
+
+An already-posted report is blocked from posting again — to redo one, click
+**Void** (`/finance/export`'s Xero panel). **Unlike QuickBooks (where Void
+deletes the Bill outright), voiding a Xero invoice is a status change**: the
+connector calls Xero with `Status: "VOIDED"` on the existing invoice — the
+record still exists in the organisation, just marked voided — while
+clearing the local export ref and `exportedAt`, returning the report to
+"Exportable" so it can be posted fresh with a new Invoice. Voiding an
+invoice Xero already considers voided or deleted is treated as success
+(idempotent from the caller's side); any other fault (e.g. the
+organisation's period is locked) is surfaced as a real error and nothing
+local changes. There is no partial-edit path — void, then re-post, is the
+only way to correct an already-posted report.
+
+### Known limitations (v1)
+
+- **Single connection.** One Xero organisation connected at a time,
+  app-wide — no per-entity or multi-organisation routing. If the
+  authorized login has access to more than one organisation, the connector
+  uses whichever one Xero's `GET /connections` lists first; there is no
+  in-app picker.
+- **Synchronous posting.** `post()` calls Xero inline from the request;
+  there's no background retry queue if Xero is slow or briefly down (a
+  failed report in a batch surfaces its own error and can be retried from
+  the UI, but the call itself is not queued).
+- **CAD-only.** See above — v1 does not support a non-CAD home currency.
+- **No sandbox/production split.** Xero has a single API host; a Xero
+  **Demo Company** organisation serves as the sandbox, connected the same
+  way as a real organisation (see [`docs/deploy/setup-xero.md`](./deploy/setup-xero.md)).
+- **Push-only.** The connector posts invoices; it does not sync payment
+  status back from Xero into the app.
+- **NetSuite is not a live connector.** Only the CSV preset exists for it
+  (Section 3); this section describes Xero only.

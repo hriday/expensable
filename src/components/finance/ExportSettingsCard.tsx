@@ -79,16 +79,41 @@ export function ExportSettingsCard({
   // array for every non-live target, since their initialConfig never has this key.
   const [overridePairs, setOverridePairs] = useState<OverridePair[]>(() => asOverridePairs(initialConfig.accountOverrides));
 
-  // Live target (e.g. quickbooks-online): no downloadable-file config — this is the real QBO
-  // config form (vendor mode, tax/account defaults, GL-code → account overrides), saved via the
-  // same POST /api/finance/rules route the CSV form below uses (adapter-validated). Placed
-  // after every hook call above so no hook is ever called conditionally; `update` (used below)
-  // is a hoisted function declaration, safe to call here even though it's defined later in this
-  // component's source.
+  // Live target (quickbooks-online or xero-online): no downloadable-file config — this is the
+  // real live-connector config form (payee mode, tax/account defaults, GL-code → account
+  // overrides), saved via the same POST /api/finance/rules route the CSV form below uses
+  // (adapter-validated). Placed after every hook call above so no hook is ever called
+  // conditionally; `update` (used below) is a hoisted function declaration, safe to call here
+  // even though it's defined later in this component's source.
+  //
+  // Field set is keyed off targetId rather than duplicated into a second component: both live
+  // adapters' configs share the same payeeMode + accountOverrides shape, differing only in the
+  // single-payee id field name (QBO: singleVendorId, Xero: singleContactId), the tax field name
+  // (QBO: defaultTaxCodeId, Xero: defaultTaxType), and QBO's extra apAccountId field, which Xero
+  // has no equivalent of.
   if (kind === "live") {
+    const isXero = targetId === "xero-online";
+    const providerLabel = isXero ? "Xero" : "QuickBooks";
+    const payeeNoun = isXero ? "contact" : "vendor";
+    const recordNounPlural = isXero ? "invoices" : "Bills";
+    const singleIdKey = isXero ? "singleContactId" : "singleVendorId";
+    const singleIdLabel = isXero ? "Single contact id" : "Single vendor id";
+    const singleIdHelp = isXero
+      ? "Required in single-contact mode: the Xero ContactID every invoice is posted to."
+      : "Required in single-vendor mode: the QuickBooks Vendor Id every Bill is posted to.";
+    const taxKey = isXero ? "defaultTaxType" : "defaultTaxCodeId";
+    const taxLabel = isXero ? "Default tax type" : "Default tax code id";
+    const taxHelp = isXero
+      ? "Optional Xero TaxType applied to every invoice line (defaults to NONE)."
+      : "Optional QuickBooks TaxCode applied to every Bill line.";
+    const overrideValueLabel = isXero ? "Xero account code" : "QuickBooks account id";
+    const overrideHelp = isXero
+      ? "Maps a receipt's GL code straight to a Xero account code, skipping the auto-match by account number/name."
+      : "Maps a receipt's GL code straight to a QuickBooks account id, skipping the auto-match by account number/name.";
+
     const payeeMode = typeof config.payeeMode === "string" && config.payeeMode !== "" ? config.payeeMode : "per-employee";
-    const singleVendorId = typeof config.singleVendorId === "string" ? config.singleVendorId : "";
-    const defaultTaxCodeId = typeof config.defaultTaxCodeId === "string" ? config.defaultTaxCodeId : "";
+    const singleId = typeof config[singleIdKey] === "string" ? (config[singleIdKey] as string) : "";
+    const taxValue = typeof config[taxKey] === "string" ? (config[taxKey] as string) : "";
     const apAccountId = typeof config.apAccountId === "string" ? config.apAccountId : "";
 
     const addOverride = () => {
@@ -108,17 +133,19 @@ export function ExportSettingsCard({
     // rules route validates this raw patch BEFORE merging it onto the stored config, so a save
     // that omitted it would fail validation even though a value was saved earlier). Text fields
     // follow the same "blank means leave whatever's stored untouched" convention as buildPatch
-    // below, except singleVendorId, which is always sent while in single mode so a blank value
-    // surfaces the adapter's own "required in single payee mode" error inline instead of
-    // silently keeping a stale id.
+    // below, except the single-payee id field, which is always sent while in single mode so a
+    // blank value surfaces the adapter's own "required in single payee mode" error inline
+    // instead of silently keeping a stale id.
     function buildLivePatch(): Record<string, unknown> {
       const patch: Record<string, unknown> = { payeeMode };
-      const single = singleVendorId.trim();
-      if (payeeMode === "single" || single !== "") patch.singleVendorId = single;
-      const tax = defaultTaxCodeId.trim();
-      if (tax !== "") patch.defaultTaxCodeId = tax;
-      const ap = apAccountId.trim();
-      if (ap !== "") patch.apAccountId = ap;
+      const single = singleId.trim();
+      if (payeeMode === "single" || single !== "") patch[singleIdKey] = single;
+      const tax = taxValue.trim();
+      if (tax !== "") patch[taxKey] = tax;
+      if (!isXero) {
+        const ap = apAccountId.trim();
+        if (ap !== "") patch.apAccountId = ap;
+      }
       const overrides: Record<string, string> = {};
       for (const pair of overridePairs) {
         const glCode = pair.glCode.trim();
@@ -170,31 +197,59 @@ export function ExportSettingsCard({
           <a href="/finance/export" className="text-brand-link hover:underline">
             Export page
           </a>
-          . This form only controls how QuickBooks Bills get built.
+          . This form only controls how {providerLabel} {recordNounPlural} get built.
         </p>
 
         <form onSubmit={saveLive} className="flex flex-col gap-5">
           <div className={GROUP_CLASS}>
-            <h3 className="mb-3 text-sm font-semibold text-ink-1">Vendor</h3>
+            <h3 className="mb-3 text-sm font-semibold text-ink-1">{isXero ? "Contact" : "Vendor"}</h3>
             <div className="flex flex-col gap-4">
               <label className={LABEL_CLASS}>
-                Vendor mode
+                {isXero ? "Contact mode" : "Vendor mode"}
                 <select className={INPUT_CLASS} value={payeeMode} onChange={(e) => update("payeeMode", e.target.value)}>
-                  <option value="per-employee">A vendor per employee (find-or-create)</option>
-                  <option value="single">One shared vendor for every report</option>
+                  <option value="per-employee">A {payeeNoun} per employee (find-or-create)</option>
+                  <option value="single">One shared {payeeNoun} for every report</option>
                 </select>
               </label>
               {payeeMode === "single" && (
                 <label className={LABEL_CLASS}>
-                  Single vendor id
+                  {singleIdLabel}
                   <input
                     className={INPUT_CLASS}
                     type="text"
-                    value={singleVendorId}
-                    onChange={(e) => update("singleVendorId", e.target.value)}
+                    value={singleId}
+                    onChange={(e) => update(singleIdKey, e.target.value)}
+                  />
+                  <span className="mt-1 block text-xs text-ink-3">{singleIdHelp}</span>
+                </label>
+              )}
+            </div>
+          </div>
+
+          <div className={GROUP_CLASS}>
+            <h3 className="mb-3 text-sm font-semibold text-ink-1">{isXero ? "Tax" : "Tax & accounts"}</h3>
+            <div className="flex flex-col gap-4">
+              <label className={LABEL_CLASS}>
+                {taxLabel}
+                <input
+                  className={INPUT_CLASS}
+                  type="text"
+                  value={taxValue}
+                  onChange={(e) => update(taxKey, e.target.value)}
+                />
+                <span className="mt-1 block text-xs text-ink-3">{taxHelp}</span>
+              </label>
+              {!isXero && (
+                <label className={LABEL_CLASS}>
+                  A/P account id
+                  <input
+                    className={INPUT_CLASS}
+                    type="text"
+                    value={apAccountId}
+                    onChange={(e) => update("apAccountId", e.target.value)}
                   />
                   <span className="mt-1 block text-xs text-ink-3">
-                    Required in single-vendor mode: the QuickBooks Vendor Id every Bill is posted to.
+                    Optional Accounts Payable account the Bill posts to (defaults to QuickBooks&apos; own).
                   </span>
                 </label>
               )}
@@ -202,39 +257,8 @@ export function ExportSettingsCard({
           </div>
 
           <div className={GROUP_CLASS}>
-            <h3 className="mb-3 text-sm font-semibold text-ink-1">Tax &amp; accounts</h3>
-            <div className="flex flex-col gap-4">
-              <label className={LABEL_CLASS}>
-                Default tax code id
-                <input
-                  className={INPUT_CLASS}
-                  type="text"
-                  value={defaultTaxCodeId}
-                  onChange={(e) => update("defaultTaxCodeId", e.target.value)}
-                />
-                <span className="mt-1 block text-xs text-ink-3">Optional QuickBooks TaxCode applied to every Bill line.</span>
-              </label>
-              <label className={LABEL_CLASS}>
-                A/P account id
-                <input
-                  className={INPUT_CLASS}
-                  type="text"
-                  value={apAccountId}
-                  onChange={(e) => update("apAccountId", e.target.value)}
-                />
-                <span className="mt-1 block text-xs text-ink-3">
-                  Optional Accounts Payable account the Bill posts to (defaults to QuickBooks&apos; own).
-                </span>
-              </label>
-            </div>
-          </div>
-
-          <div className={GROUP_CLASS}>
             <h3 className="mb-1 text-sm font-semibold text-ink-1">Account overrides</h3>
-            <p className="mb-3 text-xs text-ink-3">
-              Maps a receipt&apos;s GL code straight to a QuickBooks account id, skipping the auto-match by account
-              number/name.
-            </p>
+            <p className="mb-3 text-xs text-ink-3">{overrideHelp}</p>
             <div className="flex flex-col gap-2">
               {overridePairs.length === 0 && (
                 <p className="text-xs text-ink-3">No overrides — every GL code auto-matches by account number or name.</p>
@@ -250,7 +274,7 @@ export function ExportSettingsCard({
                   <input
                     className="w-1/2 rounded border border-line bg-card p-2 text-sm text-ink-1"
                     value={pair.accountId}
-                    placeholder="QuickBooks account id"
+                    placeholder={overrideValueLabel}
                     onChange={(e) => updateOverride(i, { accountId: e.target.value })}
                   />
                   <button

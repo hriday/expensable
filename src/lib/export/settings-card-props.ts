@@ -13,6 +13,7 @@ import { getActiveTarget, getExportConfig, type Settings } from "@/lib/settings"
 import { isLive } from "@/lib/integrations/live-adapter";
 import { getConnection } from "@/lib/integrations/connection-store";
 import type { QboLiveConfig } from "@/lib/integrations/quickbooks/mapping";
+import type { XeroLiveConfig } from "@/lib/integrations/xero/mapping";
 
 // One-line, target-neutral descriptions surfaced under the card's target header. Generic
 // (never client-specific — see tests/unit/no-client-data.test.ts).
@@ -124,8 +125,9 @@ export function exportSettingsCardProps(settings: Settings): ExportSettingsCardP
   };
 }
 
-// Server prop builder for <QuickBooksPanel> (Task 10), the /finance/export live-connector
-// panel. Same rationale as exportSettingsCardProps above: connection-store.ts and getSettings
+// Server prop builder for the QuickBooks live-connector panel (Task 10), rendered by
+// <LiveExportPanel> on /finance/export. Same rationale as exportSettingsCardProps above:
+// connection-store.ts and getSettings
 // both reach into "@/lib/db", so the "use client" panel must never import them directly — this
 // runs at page-render time and hands the client a plain, fully-serializable object.
 //
@@ -148,6 +150,36 @@ export async function quickbooksPanelProps(settings: Settings): Promise<QuickBoo
   return {
     connected: connection !== null && connection.status === "connected",
     realmId: connection?.realmId ?? null,
+    config,
+  };
+}
+
+// Server prop builder for the Xero live-connector panel (Task 8) — mirrors
+// quickbooksPanelProps above exactly, same rationale: connection-store.ts/getSettings both
+// reach into "@/lib/db", so the "use client" panel must never import them directly. Also
+// deliberately independent of the ACTIVE export target, for the same reason as
+// quickbooksPanelProps: /finance/export always knows Xero's connection state regardless of
+// which target is selected right now.
+//
+// `getConnection("xero")`'s `realmId` field actually stores the Xero tenant id (the column is
+// named generically because AccountingConnection is shared across providers) — orgName is the
+// human-readable org name Xero returns during OAuth (see the xero callback route), which is
+// what the panel displays instead of the raw tenant id.
+export interface XeroPanelProps {
+  connected: boolean;
+  orgName: string | null;
+  config: XeroLiveConfig;
+}
+
+export async function xeroPanelProps(settings: Settings): Promise<XeroPanelProps> {
+  const connection = await getConnection("xero");
+  const slice = getExportConfig(settings)["xero-online"];
+  const config = (
+    slice !== null && typeof slice === "object" && !Array.isArray(slice) ? slice : {}
+  ) as XeroLiveConfig;
+  return {
+    connected: connection !== null && connection.status === "connected",
+    orgName: connection?.orgName ?? null,
     config,
   };
 }

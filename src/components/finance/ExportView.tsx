@@ -4,11 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatMoney } from "@/lib/format";
 import { EXPORT_TARGET_IDS, type ExportTargetId } from "@/lib/export/targets";
-import { QuickBooksPanel } from "./QuickBooksPanel";
+import { LiveExportPanel } from "./LiveExportPanel";
 // Type-only — settings-card-props.ts imports connection-store/db at runtime, but a `import
 // type` is fully erased at build time (same precedent as ExportSettingsCard.tsx importing
 // ExportSettingsCardProps from the same module), so this stays db-free in the client bundle.
-import type { QuickBooksPanelProps as QboServerProps } from "@/lib/export/settings-card-props";
+import type {
+  QuickBooksPanelProps as QboServerProps,
+  XeroPanelProps as XeroServerProps,
+} from "@/lib/export/settings-card-props";
 
 // Spec E Task 9: generalized from SageExport.tsx (Sage-only) into a target-agnostic view.
 // EXPORT_TARGET_IDS/ExportTargetId are imported from "@/lib/export/targets" (not
@@ -29,7 +32,8 @@ const TARGET_LABELS: Record<ExportTargetId, string> = {
 
 // Matches GET /api/finance/accounting-export's per-report shape exactly (owner is a
 // flattened displayName string, not {displayName} — read from the route, not assumed).
-// Exported so QuickBooksPanel.tsx (Task 10) can share this shape without redefining it.
+// Exported so LiveExportPanel.tsx (Task 10, generalized in Task 8 of the Xero live connector)
+// can share this shape without redefining it.
 export type ReportRow = {
   id: string;
   name: string;
@@ -90,7 +94,15 @@ function filenameFromContentDisposition(header: string | null, targetId: ExportT
   return `${targetId}-export-${new Date().toISOString().slice(0, 10)}.csv`;
 }
 
-export function ExportView({ initialTarget, qbo }: { initialTarget: ExportTargetId; qbo: QboServerProps }) {
+export function ExportView({
+  initialTarget,
+  qbo,
+  xero,
+}: {
+  initialTarget: ExportTargetId;
+  qbo: QboServerProps;
+  xero: XeroServerProps;
+}) {
   const [lists, setLists] = useState<Lists>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -352,17 +364,48 @@ export function ExportView({ initialTarget, qbo }: { initialTarget: ExportTarget
         {targetSaving && <span className="text-xs text-ink-3">Saving…</span>}
       </div>
 
-      {target === "quickbooks-online" ? (
-        // Live target: no downloadable file — QuickBooksPanel owns its own connect/post/void
-        // flow against the exportable/exported lists this component already fetches.
-        <QuickBooksPanel
-          connected={qbo.connected}
-          realmId={qbo.realmId}
-          config={qbo.config}
-          lists={lists}
-          loading={loading}
-          onRefresh={refresh}
-        />
+      {target === "quickbooks-online" || target === "xero-online" ? (
+        // Live target: no downloadable file — LiveExportPanel owns its own connect/post/void
+        // flow against the exportable/exported lists this component already fetches. Endpoints
+        // and display labels are picked here by the active target so the same component serves
+        // both live providers (see LiveExportPanel.tsx's header comment).
+        target === "quickbooks-online" ? (
+          <LiveExportPanel
+            provider="quickbooks"
+            providerLabel="QuickBooks"
+            appLabel="QuickBooks Online"
+            payeeNoun="vendor"
+            recordLabel="Bill"
+            connectHref="/api/finance/integrations/quickbooks/connect"
+            postUrl="/api/finance/integrations/quickbooks/post"
+            voidUrl="/api/finance/integrations/quickbooks/void"
+            disconnectUrl="/api/finance/integrations/quickbooks/disconnect"
+            connected={qbo.connected}
+            orgLabel={qbo.realmId ? `realm ${qbo.realmId}` : null}
+            payeeMode={qbo.config.payeeMode}
+            lists={lists}
+            loading={loading}
+            onRefresh={refresh}
+          />
+        ) : (
+          <LiveExportPanel
+            provider="xero"
+            providerLabel="Xero"
+            appLabel="Xero"
+            payeeNoun="contact"
+            recordLabel="Invoice"
+            connectHref="/api/finance/integrations/xero/connect"
+            postUrl="/api/finance/integrations/xero/post"
+            voidUrl="/api/finance/integrations/xero/void"
+            disconnectUrl="/api/finance/integrations/xero/disconnect"
+            connected={xero.connected}
+            orgLabel={xero.orgName ? `org ${xero.orgName}` : null}
+            payeeMode={xero.config.payeeMode}
+            lists={lists}
+            loading={loading}
+            onRefresh={refresh}
+          />
+        )
       ) : (
         <>
           <section className="mb-8">

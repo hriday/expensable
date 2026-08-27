@@ -1,22 +1,52 @@
 "use client";
 
-// QuickBooks live-connector (Task 10): the /finance/export panel shown instead of the
-// Download button whenever the active export target is quickbooks-online. Connection state
-// (connected/realmId) and the saved QboLiveConfig arrive as PROPS from the server
-// (quickbooksPanelProps in src/lib/export/settings-card-props.ts) — this component stays
-// db-free and only ever talks to the app's own API routes via fetch, same as every other
-// finance client component (see ExportView.tsx's handleExport for the same fetch pattern:
-// same-origin, no extra CSRF header needed — assertSameOrigin checks the browser-set
-// Origin/Referer header, not anything this component has to add).
+// Generalized live-connector panel (Task 8 of the Xero live connector): the /finance/export
+// panel shown instead of the Download button whenever the active export target is a "live"
+// target (quickbooks-online, xero-online). Originally QuickBooksPanel.tsx (Task 10 of the
+// QuickBooks live connector) — renamed and given a `provider` prop so the SAME component
+// serves both targets rather than duplicating this file. Every provider-specific detail
+// (endpoint URLs, display labels, the payee-mode noun) arrives as a plain prop from
+// ExportView.tsx, which picks the right set by the active target id; nothing here is hardcoded
+// to one provider.
+//
+// Connection state (connected/orgLabel) and the saved live config's payeeMode arrive as PROPS
+// from the server (quickbooksPanelProps / xeroPanelProps in
+// src/lib/export/settings-card-props.ts) — this component stays db-free and only ever talks to
+// the app's own API routes via fetch, same as every other finance client component (see
+// ExportView.tsx's handleExport for the same fetch pattern: same-origin, no extra CSRF header
+// needed — assertSameOrigin checks the browser-set Origin/Referer header, not anything this
+// component has to add).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { formatMoney } from "@/lib/format";
 import type { ReportRow } from "./ExportView";
-import type { QuickBooksPanelProps as QboServerProps } from "@/lib/export/settings-card-props";
 import type { PostResult } from "@/lib/integrations/live-adapter";
 
-export type QuickBooksPanelProps = QboServerProps & {
+export type LiveProvider = "quickbooks" | "xero";
+
+export type LiveExportPanelProps = {
+  provider: LiveProvider;
+  // Display name used in buttons/errors — "QuickBooks" | "Xero".
+  providerLabel: string;
+  // Full app name used only in the "Not connected to ..." line — "QuickBooks Online" | "Xero"
+  // (preserves the QuickBooks panel's original exact wording).
+  appLabel: string;
+  // What this provider calls the entity a report bills against — "vendor" | "contact".
+  payeeNoun: string;
+  // What gets posted — "Bill" | "Invoice" — used in "View {recordLabel}".
+  recordLabel: string;
+  connectHref: string;
+  postUrl: string;
+  voidUrl: string;
+  disconnectUrl: string;
+  connected: boolean;
+  // Pre-formatted connection identifier, e.g. "realm abc123" or "org Acme Inc" — null when
+  // there's nothing to show (never connected, or connected with no identifying label yet).
+  orgLabel: string | null;
+  // The saved live config's payeeMode ("single" | "per-employee" | undefined) — QboLiveConfig
+  // and XeroLiveConfig share this exact field, so ExportView passes it through directly.
+  payeeMode: string | undefined;
   lists: { exportable: ReportRow[]; exported: ReportRow[] };
   loading: boolean;
   // Re-fetches the exportable/exported lists (owned by ExportView) — called after a post or
@@ -31,7 +61,28 @@ function toggleId(set: Set<string>, id: string): Set<string> {
   return next;
 }
 
-export function QuickBooksPanel({ connected, realmId, config, lists, loading, onRefresh }: QuickBooksPanelProps) {
+function payeeModeSummary(payeeMode: string | undefined, noun: string): string {
+  if (payeeMode === "single") return `one shared ${noun}`;
+  if (payeeMode === "per-employee") return "per-employee";
+  return "not configured";
+}
+
+export function LiveExportPanel({
+  providerLabel,
+  appLabel,
+  payeeNoun,
+  recordLabel,
+  connectHref,
+  postUrl,
+  voidUrl,
+  disconnectUrl,
+  connected,
+  orgLabel,
+  payeeMode,
+  lists,
+  loading,
+  onRefresh,
+}: LiveExportPanelProps) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [posting, setPosting] = useState(false);
@@ -60,14 +111,14 @@ export function QuickBooksPanel({ connected, realmId, config, lists, loading, on
     setPosting(true);
     setError(null);
     try {
-      const res = await fetch("/api/finance/integrations/quickbooks/post", {
+      const res = await fetch(postUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reportIds: ids }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || data === null) {
-        setError(data?.error ?? "QuickBooks post failed");
+        setError(data?.error ?? `${providerLabel} post failed`);
         return;
       }
       setResults((prev) => {
@@ -82,7 +133,7 @@ export function QuickBooksPanel({ connected, realmId, config, lists, loading, on
       });
       await onRefresh();
     } catch {
-      setError("QuickBooks post failed — check your connection");
+      setError(`${providerLabel} post failed — check your connection`);
     } finally {
       setPosting(false);
     }
@@ -92,20 +143,20 @@ export function QuickBooksPanel({ connected, realmId, config, lists, loading, on
     setVoiding((s) => new Set(s).add(reportId));
     setError(null);
     try {
-      const res = await fetch("/api/finance/integrations/quickbooks/void", {
+      const res = await fetch(voidUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reportId }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || data === null) {
-        setError(data?.error ?? "QuickBooks void failed");
+        setError(data?.error ?? `${providerLabel} void failed`);
         return;
       }
       dismissResult(reportId);
       await onRefresh();
     } catch {
-      setError("QuickBooks void failed — check your connection");
+      setError(`${providerLabel} void failed — check your connection`);
     } finally {
       setVoiding((s) => {
         const next = new Set(s);
@@ -119,14 +170,15 @@ export function QuickBooksPanel({ connected, realmId, config, lists, loading, on
     setDisconnecting(true);
     setError(null);
     try {
-      const res = await fetch("/api/finance/integrations/quickbooks/disconnect", { method: "POST" });
+      const res = await fetch(disconnectUrl, { method: "POST" });
       const data = await res.json().catch(() => null);
       if (!res.ok || data === null) {
         setError(data?.error ?? "Disconnect failed");
         return;
       }
       // No GET status endpoint exists for the connection — re-render the server component
-      // tree so a fresh quickbooksPanelProps() read replaces connected/realmId/config.
+      // tree so a fresh quickbooksPanelProps()/xeroPanelProps() read replaces
+      // connected/orgLabel/payeeMode.
       router.refresh();
     } catch {
       setError("Disconnect failed — check your connection");
@@ -149,16 +201,16 @@ export function QuickBooksPanel({ connected, realmId, config, lists, loading, on
               <span className="mr-2 inline-block rounded-full bg-status-success/10 px-2 py-0.5 text-xs font-medium text-status-success">
                 Connected
               </span>
-              realm {realmId}
+              {orgLabel}
             </p>
           ) : (
-            <p className="text-sm text-ink-2">Not connected to QuickBooks Online.</p>
+            <p className="text-sm text-ink-2">Not connected to {appLabel}.</p>
           )}
           <p className="mt-1 text-xs text-ink-3">
-            Vendor mode: {config.payeeMode === "single" ? "one shared vendor" : config.payeeMode === "per-employee" ? "per-employee" : "not configured"}
+            {payeeNoun.charAt(0).toUpperCase() + payeeNoun.slice(1)} mode: {payeeModeSummary(payeeMode, payeeNoun)}
             {" · "}
             <Link href="/finance/rules" className="text-brand-link hover:underline">
-              Edit QuickBooks settings
+              Edit {providerLabel} settings
             </Link>
           </p>
         </div>
@@ -173,10 +225,10 @@ export function QuickBooksPanel({ connected, realmId, config, lists, loading, on
           </button>
         ) : (
           <a
-            href="/api/finance/integrations/quickbooks/connect"
+            href={connectHref}
             className="rounded bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground hover:opacity-90"
           >
-            Connect QuickBooks
+            Connect {providerLabel}
           </a>
         )}
       </div>
@@ -203,7 +255,7 @@ export function QuickBooksPanel({ connected, realmId, config, lists, loading, on
                       rel="noreferrer"
                       className="text-brand-link hover:underline"
                     >
-                      View Bill
+                      View {recordLabel}
                     </a>
                   )}
                   {!r.ok && r.error && <span className="truncate text-ink-3">{r.error}</span>}
@@ -234,7 +286,7 @@ export function QuickBooksPanel({ connected, realmId, config, lists, loading, on
         </div>
       )}
 
-      {/* Exportable reports — "Post to QuickBooks" replaces the file-target Download button. */}
+      {/* Exportable reports — "Post to {providerLabel}" replaces the file-target Download button. */}
       <section className="mb-8">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-lg font-medium">Exportable reports</h2>
@@ -244,11 +296,11 @@ export function QuickBooksPanel({ connected, realmId, config, lists, loading, on
             onClick={() => postReports([...selected])}
             className="rounded bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground hover:opacity-90 disabled:opacity-50"
           >
-            {posting ? "Posting…" : "Post to QuickBooks"}
+            {posting ? "Posting…" : `Post to ${providerLabel}`}
           </button>
         </div>
         {!connected && (
-          <p className="mb-2 text-xs text-amber-700">Connect QuickBooks above before posting.</p>
+          <p className="mb-2 text-xs text-amber-700">Connect {providerLabel} above before posting.</p>
         )}
         {!loading && lists.exportable.length === 0 ? (
           <p className="rounded-xl bg-card p-6 text-sm text-ink-3 shadow-sm">

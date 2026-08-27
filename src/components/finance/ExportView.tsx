@@ -27,7 +27,7 @@ const TARGET_LABELS: Record<ExportTargetId, string> = {
   // Live target — Download is disabled server-side (accounting-export route returns 400) for
   // this id today; a later task adds the "Post to QuickBooks" flow this label belongs to.
   "quickbooks-online": "QuickBooks Online (live sync)",
-  "xero-online": "Xero",
+  "xero-online": "Xero (live sync)",
 };
 
 // Matches GET /api/finance/accounting-export's per-report shape exactly (owner is a

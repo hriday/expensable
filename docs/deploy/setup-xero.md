@@ -81,14 +81,14 @@ of the deploy — server prep, `.env`, bringing the stack up — see the
    for reading the chart of accounts, `offline_access` for the refresh token).
 6. Restart the app so the new environment variables are picked up.
 7. As a FINANCE or ADMIN user, go to **Finance → Export** (`/finance/export`)
-   and set **Accounting target**. The dropdown lists **"Xero" twice** — once
-   for the `xero` CSV preset (Section 3 of
-   [../accounting-export.md](../accounting-export.md)) and once for the live
-   `xero-online` target; they're indistinguishable by label alone. Pick the
-   **second** occurrence: the page below the dropdown will show a **Connect
-   Xero** button and a live post/void panel (not a Download button) once it's
-   selected correctly. Click **Connect Xero**. This redirects to Xero's
-   consent screen (`login.xero.com`); after you pick an organisation
+   and set **Accounting target** to **Xero (live sync)** — distinct in the
+   dropdown from the plain **Xero** entry, which is the `xero` CSV preset
+   (Section 3 of [../accounting-export.md](../accounting-export.md)) and
+   downloads a file instead of connecting to anything. Once **Xero (live
+   sync)** is selected, the page shows a **Connect Xero** button and a live
+   post/void panel instead of a Download button. Click **Connect Xero**. This
+   redirects to Xero's consent screen (`login.xero.com`); after you pick an
+   organisation
    (including **Demo Company**, if that's what you're testing against) and
    approve, Xero redirects back to the callback URL from step 3 and the app
    stores the connection.
@@ -107,7 +107,7 @@ XERO_CLIENT_SECRET=<Client secret from the same tab>
 
 ## Verification
 
-1. On `/finance/export` with the (second) **Xero** target selected, the
+1. On `/finance/export` with **Xero (live sync)** selected, the
    connection banner should show a green **Connected** badge, followed by
    `org <organisation name>` — Xero's `GET /connections` call returns a
    human-readable tenant name, which the app stores and displays (unlike the

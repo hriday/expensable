@@ -447,17 +447,15 @@ to correct an already-posted report.
 
 ## 10. Live connectors (Xero)
 
-`xero-online` ("Xero (live sync)" on **Finance → Rules**'s settings header;
-just "Xero" — indistinguishably from the `xero` CSV preset — on the
-**Accounting target** dropdown itself) is the same kind of target as
-`quickbooks-online` above: it posts straight into a connected Xero
-organisation over the API instead of building a downloadable file. It
+`xero-online` (labeled **"Xero (live sync)"**, both on **Finance → Rules**'s
+settings header and on the **Accounting target** dropdown itself — distinct
+from the plain "Xero" entry, the `xero` CSV preset) is the same kind of
+target as `quickbooks-online` above: it posts straight into a connected
+Xero organisation over the API instead of building a downloadable file. It
 resolves to its own `LiveExportAdapter`
 (`src/lib/integrations/xero/adapter.ts`'s `xeroOnlineAdapter`). It is a
 distinct target id from the `xero` CSV preset (Section 3): the two coexist,
-picked independently from the same dropdown on `/finance/export` (see the
-label-collision note above — check that the page shows a **Connect Xero**
-button, not a Download button, to confirm you picked the live target), and
+picked independently from the same dropdown on `/finance/export`, and
 nothing about configuring one affects the other.
 
 For connecting a Xero Developer app and setting

@@ -11,13 +11,13 @@ not part of the production [first-run smoke checklist](./smoke-checklist.md) —
 Xero is an optional integration, not every deploy uses it.
 
 - [ ] **1. Connect to the Demo Company.** As a FINANCE/ADMIN user, go to
-  **Finance → Export** (`/finance/export`) and set **Accounting target**. The
-  dropdown lists **"Xero" twice** (the `xero` CSV preset and the live
-  `xero-online` target share the same label) — pick the **second** one; you'll
-  know you picked correctly once the page shows a **Connect Xero** button
-  instead of a Download button. Click **Connect Xero** and approve the consent
-  screen for your **Demo Company** organisation (not a real organisation —
-  double check the organisation name/list on Xero's consent screen). Expected:
+  **Finance → Export** (`/finance/export`) and set **Accounting target** to
+  **Xero (live sync)** — distinct in the dropdown from the plain **Xero**
+  entry, which is the `xero` CSV preset. Once selected, the page shows a
+  **Connect Xero** button instead of a Download button. Click **Connect
+  Xero** and approve the consent screen for your **Demo Company**
+  organisation (not a real organisation — double check the organisation
+  name/list on Xero's consent screen). Expected:
   the panel shows **Connected · org \<your Demo Company's name\>** — the
   connector's post-consent `GET /connections` call reads Xero's own tenant
   name and stores it, so whatever your Demo Company is actually named in Xero

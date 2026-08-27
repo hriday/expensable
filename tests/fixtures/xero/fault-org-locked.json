@@ -1,0 +1,13 @@
+{
+  "ErrorNumber": 20,
+  "Type": "ValidationException",
+  "Message": "The organisation is locked for the current period",
+  "Elements": [
+    {
+      "InvoiceID": "inv-42",
+      "ValidationErrors": [
+        { "Message": "The organisation is locked for the current period" }
+      ]
+    }
+  ]
+}

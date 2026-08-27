@@ -7,9 +7,12 @@ import contactsEmpty from "../fixtures/xero/contacts-empty.json";
 import contactCreate from "../fixtures/xero/contact-create.json";
 import invoiceCreate from "../fixtures/xero/invoice-create.json";
 import invoiceValidationError from "../fixtures/xero/invoice-validation-error.json";
+import invoiceValidationErrorElements from "../fixtures/xero/invoice-validation-error-elements.json";
 import invoiceVoid from "../fixtures/xero/invoice-void.json";
 import faultAuth from "../fixtures/xero/fault-auth.json";
 import faultAlreadyVoided from "../fixtures/xero/fault-already-voided.json";
+import faultAlreadyDeleted from "../fixtures/xero/fault-already-deleted.json";
+import faultOrgLocked from "../fixtures/xero/fault-org-locked.json";
 
 type FakeResponse = { ok: boolean; status: number; json: () => Promise<unknown> };
 
@@ -64,6 +67,15 @@ describe("HttpXeroClient", () => {
     ).rejects.toThrow(/line item must have a description/);
   });
 
+  it("createInvoice THROWS when the 200 body carries a non-empty top-level Elements[].ValidationErrors array", async () => {
+    const fetchImpl = (async () => jsonResponse(200, invoiceValidationErrorElements)) as unknown as typeof fetch;
+    const client = makeClient(fetchImpl);
+
+    await expect(
+      client.createInvoice({ Type: "ACCPAY", Contact: { ContactID: "c-37" }, LineItems: [] } as never, "idem-key-123"),
+    ).rejects.toThrow(/not a valid code/);
+  });
+
   it("voidInvoice posts { Invoices: [{ InvoiceID, Status: 'VOIDED' }] }", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const fetchImpl = (async (url: string, init?: RequestInit) => {
@@ -81,11 +93,25 @@ describe("HttpXeroClient", () => {
     });
   });
 
-  it("voidInvoice treats an already-voided/deleted fault as success (does not throw)", async () => {
+  it("voidInvoice treats an already-voided fault as success (does not throw)", async () => {
     const fetchImpl = (async () => jsonResponse(400, faultAlreadyVoided)) as unknown as typeof fetch;
     const client = makeClient(fetchImpl);
 
     await expect(client.voidInvoice("inv-42")).resolves.toBeUndefined();
+  });
+
+  it("voidInvoice treats an already-deleted fault as success (does not throw)", async () => {
+    const fetchImpl = (async () => jsonResponse(400, faultAlreadyDeleted)) as unknown as typeof fetch;
+    const client = makeClient(fetchImpl);
+
+    await expect(client.voidInvoice("inv-42")).resolves.toBeUndefined();
+  });
+
+  it("voidInvoice does NOT swallow an unrelated 'organisation is locked' fault — it must throw", async () => {
+    const fetchImpl = (async () => jsonResponse(400, faultOrgLocked)) as unknown as typeof fetch;
+    const client = makeClient(fetchImpl);
+
+    await expect(client.voidInvoice("inv-42")).rejects.toThrow(/organisation is locked/);
   });
 
   it("a 401 then success calls onAuthFail exactly once and returns the retried result", async () => {

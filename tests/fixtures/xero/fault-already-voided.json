@@ -1,12 +1,12 @@
 {
   "ErrorNumber": 20,
   "Type": "ValidationException",
-  "Message": "The document appears to be locked or the transaction has already been voided",
+  "Message": "Invoice is already voided",
   "Elements": [
     {
       "InvoiceID": "inv-42",
       "ValidationErrors": [
-        { "Message": "The document appears to be locked or the transaction has already been voided" }
+        { "Message": "Invoice is already voided" }
       ]
     }
   ]

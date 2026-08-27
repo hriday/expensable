@@ -1,0 +1,13 @@
+{
+  "ErrorNumber": 20,
+  "Type": "ValidationException",
+  "Message": "Invoice is already deleted",
+  "Elements": [
+    {
+      "InvoiceID": "inv-42",
+      "ValidationErrors": [
+        { "Message": "Invoice is already deleted" }
+      ]
+    }
+  ]
+}

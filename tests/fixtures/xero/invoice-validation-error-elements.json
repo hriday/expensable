@@ -1,0 +1,17 @@
+{
+  "Invoices": [
+    {
+      "InvoiceID": "inv-42",
+      "Type": "ACCPAY",
+      "Contact": { "ContactID": "c-37" },
+      "LineItems": []
+    }
+  ],
+  "Elements": [
+    {
+      "ValidationErrors": [
+        { "Message": "Account code '999' is not a valid code for this organisation" }
+      ]
+    }
+  ]
+}

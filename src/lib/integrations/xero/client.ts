@@ -165,10 +165,15 @@ export class HttpXeroClient implements XeroClient {
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify({ Invoices: [invoice] }),
-    })) as { Invoices: XeroInvoiceRow[] };
+    })) as { Invoices: XeroInvoiceRow[]; Elements?: Array<{ ValidationErrors?: XeroValidationError[] }> };
 
+    // Xero's 200-with-ValidationErrors gotcha can surface on either shape: per-created-object
+    // (Invoices[0].ValidationErrors, e.g. the default single-invoice-body response) or a
+    // top-level Elements[].ValidationErrors (the summarizeErrors=false multi-element shape).
+    // Either non-empty array is a business-rule failure, not a success.
     const created = data.Invoices?.[0];
-    const validationErrors = created?.ValidationErrors ?? [];
+    const elementErrors = data.Elements?.flatMap((e) => e.ValidationErrors ?? []) ?? [];
+    const validationErrors = [...(created?.ValidationErrors ?? []), ...elementErrors];
     if (validationErrors.length > 0) {
       const messages = validationErrors.map((e) => e.Message).filter(Boolean).join("; ");
       throw new Error(`Xero invoice validation failed: ${messages}`);
@@ -186,10 +191,13 @@ export class HttpXeroClient implements XeroClient {
         body: JSON.stringify({ Invoices: [{ InvoiceID: invoiceId, Status: "VOIDED" }] }),
       });
     } catch (err) {
-      // Xero returns a fault when the invoice is already voided/deleted — treat that as
-      // success (voiding is idempotent from the caller's point of view), rethrow anything else.
+      // Xero returns a fault when the invoice is already voided/deleted — treat ONLY that
+      // specific condition as success (voiding is idempotent from the caller's point of view).
+      // Deliberately narrow: "already voided"/"already deleted" only — a bare "locked" (e.g.
+      // "The organisation is locked for the current period") is an unrelated fault and must
+      // still throw, or the caller would wrongly believe the invoice was voided.
       const message = err instanceof Error ? err.message : "";
-      if (/already.*voided|already.*deleted|locked/i.test(message)) return;
+      if (/already\s+(?:voided|deleted)/i.test(message)) return;
       throw err;
     }
   }

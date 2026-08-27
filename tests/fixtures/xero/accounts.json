@@ -1,0 +1,7 @@
+{
+  "Accounts": [
+    { "AccountID": "a1", "Code": "200", "Name": "Sales" },
+    { "AccountID": "a2", "Code": "429", "Name": "Office Supplies" },
+    { "AccountID": "a3", "Code": "453", "Name": "Meals and Entertainment" }
+  ]
+}

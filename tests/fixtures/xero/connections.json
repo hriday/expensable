@@ -1,0 +1,10 @@
+[
+  {
+    "id": "conn-fixture-1",
+    "tenantId": "tenant-1",
+    "tenantType": "ORGANISATION",
+    "tenantName": "Generic Org Co",
+    "createdDateUtc": "2026-08-24T10:00:00.0000000",
+    "updatedDateUtc": "2026-08-24T10:00:00.0000000"
+  }
+]

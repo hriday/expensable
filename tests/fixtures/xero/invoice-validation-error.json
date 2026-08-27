@@ -1,0 +1,13 @@
+{
+  "Invoices": [
+    {
+      "Type": "ACCPAY",
+      "Contact": { "ContactID": "c-37" },
+      "LineItems": [],
+      "ValidationErrors": [
+        { "Message": "A line item must have a description" },
+        { "Message": "An invoice must have at least one line item" }
+      ]
+    }
+  ]
+}

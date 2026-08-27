@@ -1,0 +1,5 @@
+{
+  "Invoices": [
+    { "InvoiceID": "inv-42", "Status": "VOIDED" }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "Contacts": [
+    { "ContactID": "c-37", "Name": "Generic Vendor Co", "EmailAddress": "billing@generic-vendor.example" }
+  ]
+}

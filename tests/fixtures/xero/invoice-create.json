@@ -1,0 +1,13 @@
+{
+  "Invoices": [
+    {
+      "InvoiceID": "inv-42",
+      "Type": "ACCPAY",
+      "Status": "AUTHORISED",
+      "Contact": { "ContactID": "c-37" },
+      "LineItems": [
+        { "Description": "Generic expense", "Quantity": 1, "UnitAmount": 125.5, "AccountCode": "453" }
+      ]
+    }
+  ]
+}

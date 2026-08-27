@@ -38,7 +38,13 @@ const mockedPost = vi.mocked(xeroOnlineAdapter.post);
 const mockedVoid = vi.mocked(xeroOnlineAdapter.void);
 
 const db = new PrismaClient();
-afterAll(() => db.$disconnect());
+afterAll(async () => {
+  // The last test in this file leaves exportConfig set (only beforeEach cleans, before each
+  // test in THIS file) — without this, whichever db test file runs next inherits the leaked
+  // AppSetting row. Mirrors tests/db/settings-export-migration.test.ts.
+  await db.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget"] } } });
+  await db.$disconnect();
+});
 
 beforeEach(async () => {
   vi.clearAllMocks();

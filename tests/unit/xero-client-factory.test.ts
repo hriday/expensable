@@ -32,6 +32,7 @@ const STORED_CONNECTION = {
   accessExpiresAt: new Date(Date.now() + 3600e3),
   refreshExpiresAt: null,
   status: "connected",
+  orgName: null,
 };
 
 describe("xeroClientForActiveConnection", () => {

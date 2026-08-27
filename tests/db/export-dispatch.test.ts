@@ -201,7 +201,9 @@ describe("POST /api/finance/accounting-export: dispatch via active adapter", () 
     const res = await POST(postReq({ reportIds: [report.id] }));
     expect(res.status).toBe(400);
     const body = await res.json();
-    expect(body.error).toBe("This target posts to QuickBooks — use Post to QuickBooks instead of Download.");
+    expect(body.error).toBe(
+      "This is a live-sync target — use its Post action on the Export page instead of Download."
+    );
 
     const refreshed = await db.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
     expect(refreshed.exportedAt).toBeNull();

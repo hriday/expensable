@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
   // export" or silently marks anything exported.
   if (isLive(adapter)) {
     return NextResponse.json(
-      { error: "This target posts to QuickBooks — use Post to QuickBooks instead of Download." },
+      { error: "This is a live-sync target — use its Post action on the Export page instead of Download." },
       { status: 400 }
     );
   }

@@ -11,4 +11,12 @@ describe("live adapter registry", () => {
   it("keeps quickbooks (CSV preset) a file adapter", () => {
     expect(resolveAdapter("quickbooks").kind).toBe("file");
   });
+  it("registers xero-online as a live adapter", () => {
+    const a = resolveAdapter("xero-online");
+    expect(a.kind).toBe("live");
+    expect(isLive(a)).toBe(true);
+  });
+  it("keeps xero (CSV preset) a file adapter", () => {
+    expect(resolveAdapter("xero").kind).toBe("file");
+  });
 });

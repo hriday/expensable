@@ -108,7 +108,10 @@ export async function POST(req: NextRequest) {
   const config =
     targetId === "sage-intacct"
       ? getExportConfig(settings)["sage-intacct"]
-      : resolveGenericConfig(settings, targetId as Exclude<typeof targetId, "sage-intacct" | "quickbooks-online">);
+      : resolveGenericConfig(
+          settings,
+          targetId as Exclude<typeof targetId, "sage-intacct" | "quickbooks-online" | "xero-online">
+        );
 
   try {
     const result = await adapter.build(data.reportIds, { settings, config, actorId: actor.id, reexport, targetId });

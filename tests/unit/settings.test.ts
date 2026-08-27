@@ -45,6 +45,7 @@ describe("EXPORT_TARGET_IDS", () => {
       "netsuite",
       "custom-csv",
       "quickbooks-online",
+      "xero-online",
     ]);
   });
 });

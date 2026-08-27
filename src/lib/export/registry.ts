@@ -17,21 +17,7 @@ import { sageIntacctAdapter } from "./adapters/sage-intacct";
 import { genericCsvAdapter } from "./adapters/generic-csv";
 import type { LiveExportAdapter } from "@/lib/integrations/live-adapter";
 import { quickbooksOnlineAdapter } from "@/lib/integrations/quickbooks/adapter";
-
-// xero-online: second LIVE target, registered here as a temporary stub — mirrors exactly how
-// quickbooks-online was introduced above. A later task swaps this stub for
-// `import { xeroOnlineAdapter } from "@/lib/integrations/xero/adapter"`.
-const xeroOnlineStub: LiveExportAdapter = {
-  id: "xero-online",
-  label: "Xero (live sync)",
-  kind: "live",
-  configSchema: [],
-  validateConfig() {},
-  async post() {
-    return [];
-  },
-  async void() {},
-};
+import { xeroOnlineAdapter } from "@/lib/integrations/xero/adapter";
 
 const REGISTRY: Record<ExportTargetId, ExportAdapter | LiveExportAdapter> = {
   "sage-intacct": sageIntacctAdapter,
@@ -40,7 +26,7 @@ const REGISTRY: Record<ExportTargetId, ExportAdapter | LiveExportAdapter> = {
   netsuite: genericCsvAdapter,
   "custom-csv": genericCsvAdapter,
   "quickbooks-online": quickbooksOnlineAdapter,
-  "xero-online": xeroOnlineStub,
+  "xero-online": xeroOnlineAdapter,
 };
 
 export function resolveAdapter(id: ExportTargetId): ExportAdapter | LiveExportAdapter {

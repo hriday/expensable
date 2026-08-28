@@ -14,6 +14,7 @@ import { isLive } from "@/lib/integrations/live-adapter";
 import { getConnection } from "@/lib/integrations/connection-store";
 import type { QboLiveConfig } from "@/lib/integrations/quickbooks/mapping";
 import type { XeroLiveConfig } from "@/lib/integrations/xero/mapping";
+import type { SageLiveConfig } from "@/lib/integrations/sage/mapping";
 
 // One-line, target-neutral descriptions surfaced under the card's target header. Generic
 // (never client-specific — see tests/unit/no-client-data.test.ts).
@@ -181,6 +182,34 @@ export async function xeroPanelProps(settings: Settings): Promise<XeroPanelProps
   return {
     connected: connection !== null && connection.status === "connected",
     orgName: connection?.orgName ?? null,
+    config,
+  };
+}
+
+// Server prop builder for the Sage Intacct live-connector panel (Task 8) — mirrors
+// xeroPanelProps above exactly, same rationale: connection-store.ts/getSettings both reach
+// into "@/lib/db", so the "use client" panel must never import them directly. Also
+// deliberately independent of the ACTIVE export target, for the same reason as
+// quickbooksPanelProps/xeroPanelProps.
+//
+// Sage has no OAuth realm/tenant id — `getConnection("sage")`'s `realmId` field stores the
+// Sage company id instead (see validateAndSaveSageConnection in sage/connect.ts, which passes
+// creds.companyId as the realmId argument to saveConnection).
+export interface SagePanelProps {
+  connected: boolean;
+  companyId: string | null;
+  config: SageLiveConfig;
+}
+
+export async function sagePanelProps(settings: Settings): Promise<SagePanelProps> {
+  const connection = await getConnection("sage");
+  const slice = getExportConfig(settings)["sage-intacct-live"];
+  const config = (
+    slice !== null && typeof slice === "object" && !Array.isArray(slice) ? slice : {}
+  ) as SageLiveConfig;
+  return {
+    connected: connection !== null && connection.status === "connected",
+    companyId: connection?.realmId ?? null,
     config,
   };
 }

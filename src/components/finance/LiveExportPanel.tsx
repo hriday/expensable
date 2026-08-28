@@ -18,12 +18,12 @@
 // component has to add).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { formatMoney } from "@/lib/format";
 import type { ReportRow } from "./ExportView";
 import type { PostResult } from "@/lib/integrations/live-adapter";
 
-export type LiveProvider = "quickbooks" | "xero";
+export type LiveProvider = "quickbooks" | "xero" | "sage";
 
 export type LiveExportPanelProps = {
   provider: LiveProvider;
@@ -37,6 +37,9 @@ export type LiveExportPanelProps = {
   // What gets posted — "Bill" | "Invoice" — used in "View {recordLabel}".
   recordLabel: string;
   connectHref: string;
+  // "redirect" (OAuth: connectHref is a GET link) or "credentials" (Sage: render an inline form
+  // that POSTs companyId/userId/userPassword to connectHref). Defaults to "redirect".
+  connectMode?: "redirect" | "credentials";
   postUrl: string;
   voidUrl: string;
   disconnectUrl: string;
@@ -73,6 +76,7 @@ export function LiveExportPanel({
   payeeNoun,
   recordLabel,
   connectHref,
+  connectMode = "redirect",
   postUrl,
   voidUrl,
   disconnectUrl,
@@ -223,6 +227,12 @@ export function LiveExportPanel({
           >
             {disconnecting ? "Disconnecting…" : "Disconnect"}
           </button>
+        ) : connectMode === "credentials" ? (
+          <SageConnectForm
+            connectHref={connectHref}
+            providerLabel={providerLabel}
+            onConnected={() => router.refresh()}
+          />
         ) : (
           <a
             href={connectHref}
@@ -394,5 +404,87 @@ export function LiveExportPanel({
         )}
       </section>
     </div>
+  );
+}
+
+// Sage's credential-connect form (Task 8): unlike QuickBooks/Xero (OAuth redirect — a plain
+// <a href={connectHref}>), Sage Intacct has no OAuth flow — the company is bound by POSTing its
+// company id + a dedicated web-services user's id/password to connectHref (see
+// validateAndSaveSageConnection in sage/connect.ts, which mints a throwaway session to validate
+// the credentials before storing them encrypted). The password lives ONLY in this component's
+// local state — cleared immediately on a successful connect, never sent anywhere but this one
+// fetch, never logged, never lifted into any parent/global state.
+function SageConnectForm({
+  connectHref,
+  providerLabel,
+  onConnected,
+}: {
+  connectHref: string;
+  providerLabel: string;
+  onConnected: () => void;
+}) {
+  const [companyId, setCompanyId] = useState("");
+  const [userId, setUserId] = useState("");
+  const [userPassword, setUserPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch(connectHref, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ companyId, userId, userPassword }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data === null) {
+        setErr(data?.error ?? `Could not connect to ${providerLabel}`);
+        return;
+      }
+      setUserPassword("");
+      onConnected();
+    } catch {
+      setErr(`Could not connect to ${providerLabel} — check your connection`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-2">
+      {err && <p className="text-xs text-red-700">{err}</p>}
+      <input
+        value={companyId}
+        onChange={(e) => setCompanyId(e.target.value)}
+        placeholder="Company ID"
+        required
+        className="rounded border border-line px-2 py-1 text-sm"
+      />
+      <input
+        value={userId}
+        onChange={(e) => setUserId(e.target.value)}
+        placeholder="Web-services user ID"
+        required
+        className="rounded border border-line px-2 py-1 text-sm"
+      />
+      <input
+        value={userPassword}
+        onChange={(e) => setUserPassword(e.target.value)}
+        type="password"
+        placeholder="Password"
+        required
+        className="rounded border border-line px-2 py-1 text-sm"
+      />
+      <button
+        type="submit"
+        disabled={busy}
+        className="rounded bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground hover:opacity-90 disabled:opacity-50"
+      >
+        {busy ? "Connecting…" : `Connect ${providerLabel}`}
+      </button>
+    </form>
   );
 }

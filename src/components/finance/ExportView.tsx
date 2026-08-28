@@ -11,6 +11,7 @@ import { LiveExportPanel } from "./LiveExportPanel";
 import type {
   QuickBooksPanelProps as QboServerProps,
   XeroPanelProps as XeroServerProps,
+  SagePanelProps as SageServerProps,
 } from "@/lib/export/settings-card-props";
 
 // Spec E Task 9: generalized from SageExport.tsx (Sage-only) into a target-agnostic view.
@@ -99,10 +100,12 @@ export function ExportView({
   initialTarget,
   qbo,
   xero,
+  sagePanel,
 }: {
   initialTarget: ExportTargetId;
   qbo: QboServerProps;
   xero: XeroServerProps;
+  sagePanel: SageServerProps;
 }) {
   const [lists, setLists] = useState<Lists>(EMPTY);
   const [loading, setLoading] = useState(true);
@@ -365,11 +368,11 @@ export function ExportView({
         {targetSaving && <span className="text-xs text-ink-3">Saving…</span>}
       </div>
 
-      {target === "quickbooks-online" || target === "xero-online" ? (
+      {target === "quickbooks-online" || target === "xero-online" || target === "sage-intacct-live" ? (
         // Live target: no downloadable file — LiveExportPanel owns its own connect/post/void
         // flow against the exportable/exported lists this component already fetches. Endpoints
         // and display labels are picked here by the active target so the same component serves
-        // both live providers (see LiveExportPanel.tsx's header comment).
+        // all three live providers (see LiveExportPanel.tsx's header comment).
         target === "quickbooks-online" ? (
           <LiveExportPanel
             provider="quickbooks"
@@ -388,7 +391,7 @@ export function ExportView({
             loading={loading}
             onRefresh={refresh}
           />
-        ) : (
+        ) : target === "xero-online" ? (
           <LiveExportPanel
             provider="xero"
             providerLabel="Xero"
@@ -402,6 +405,25 @@ export function ExportView({
             connected={xero.connected}
             orgLabel={xero.orgName ? `org ${xero.orgName}` : null}
             payeeMode={xero.config.payeeMode}
+            lists={lists}
+            loading={loading}
+            onRefresh={refresh}
+          />
+        ) : (
+          <LiveExportPanel
+            provider="sage"
+            connectMode="credentials"
+            providerLabel="Sage Intacct"
+            appLabel="Sage Intacct"
+            payeeNoun="vendor"
+            recordLabel="Bill"
+            connectHref="/api/finance/integrations/sage/connect"
+            postUrl="/api/finance/integrations/sage/post"
+            voidUrl="/api/finance/integrations/sage/void"
+            disconnectUrl="/api/finance/integrations/sage/disconnect"
+            connected={sagePanel.connected}
+            orgLabel={sagePanel.companyId ? `company ${sagePanel.companyId}` : null}
+            payeeMode={sagePanel.config.payeeMode}
             lists={lists}
             loading={loading}
             onRefresh={refresh}

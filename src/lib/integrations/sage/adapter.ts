@@ -118,7 +118,7 @@ async function postOne(
     return { reportId, ok: false, error: `cannot export your own report: ${report.name}` };
   }
 
-  const existingRef = await db.accountingExportRef.findUnique({ where: { reportId_provider: { reportId, provider: PROVIDER } } });
+  const existingRef = await db.accountingExportRef.findUnique({ where: { reportId_provider_subGroup: { reportId, provider: PROVIDER, subGroup: "" } } });
   if (!ctx.reexport && (existingRef !== null || report.exportedAt !== null)) {
     return { reportId, ok: false, error: `report already exported: ${report.name}` };
   }
@@ -170,7 +170,7 @@ async function postOne(
       if (flipped.count !== 1) throw new Error(`report already exported: lost the race to a concurrent export (${report.name})`);
     }
     await tx.accountingExportRef.upsert({
-      where: { reportId_provider: { reportId, provider: PROVIDER } },
+      where: { reportId_provider_subGroup: { reportId, provider: PROVIDER, subGroup: "" } },
       create: { reportId, provider: PROVIDER, realmId, externalId: recordNo, externalType: EXTERNAL_TYPE, syncToken: "", status: "posted", postedById: ctx.actorId ?? null },
       update: { realmId, externalId: recordNo, syncToken: "", status: "posted", postedById: ctx.actorId ?? null },
     });
@@ -207,7 +207,7 @@ export function buildAdapter(getClient: GetClient): LiveExportAdapter {
       if (report && ctx.actorId && report.ownerId === ctx.actorId) {
         throw new Error(`cannot void your own report: ${report.name}`);
       }
-      const ref = await db.accountingExportRef.findUnique({ where: { reportId_provider: { reportId, provider: PROVIDER } } });
+      const ref = await db.accountingExportRef.findUnique({ where: { reportId_provider_subGroup: { reportId, provider: PROVIDER, subGroup: "" } } });
       if (!ref) throw new Error(`no Sage export to void for report ${reportId}`);
 
       const client = await getClient();

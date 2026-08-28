@@ -143,7 +143,7 @@ describe("sageIntacctLiveAdapter.post", () => {
     expect(createArgs.vendorId).toBe(owner.displayName);
 
     const ref = await prisma.accountingExportRef.findUnique({
-      where: { reportId_provider: { reportId: report.id, provider: "sage" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "sage", subGroup: "" } },
     });
     expect(ref).not.toBeNull();
     expect(ref!.externalId).toBe("555");
@@ -176,7 +176,7 @@ describe("sageIntacctLiveAdapter.post", () => {
     expect(client.createBill).not.toHaveBeenCalled();
 
     const ref = await prisma.accountingExportRef.findUnique({
-      where: { reportId_provider: { reportId: report.id, provider: "sage" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "sage", subGroup: "" } },
     });
     expect(ref).toBeNull();
     const refreshed = await prisma.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
@@ -222,7 +222,7 @@ describe("sageIntacctLiveAdapter.post", () => {
     expect(results[0]).toMatchObject({ ok: true, externalId: "999" });
 
     const ref = await prisma.accountingExportRef.findUnique({
-      where: { reportId_provider: { reportId: report.id, provider: "sage" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "sage", subGroup: "" } },
     });
     expect(ref).not.toBeNull();
     expect(ref!.externalId).toBe("999");
@@ -256,7 +256,7 @@ describe("sageIntacctLiveAdapter.void", () => {
     const firstExternalId = vi.mocked(client.createBill).mock.calls[0][0].externalId;
 
     const ref = await prisma.accountingExportRef.findUniqueOrThrow({
-      where: { reportId_provider: { reportId: report.id, provider: "sage" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "sage", subGroup: "" } },
     });
 
     await adapter.void(report.id, await baseCtx(actor.id));
@@ -264,7 +264,7 @@ describe("sageIntacctLiveAdapter.void", () => {
     expect(client.reverseBill).toHaveBeenCalledWith(ref.externalId, expect.any(Date));
 
     const afterVoid = await prisma.accountingExportRef.findUnique({
-      where: { reportId_provider: { reportId: report.id, provider: "sage" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "sage", subGroup: "" } },
     });
     expect(afterVoid).toBeNull();
     const afterVoidReport = await prisma.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
@@ -283,7 +283,7 @@ describe("sageIntacctLiveAdapter.void", () => {
     expect(client.createBill).toHaveBeenCalledTimes(2);
 
     const newRef = await prisma.accountingExportRef.findUniqueOrThrow({
-      where: { reportId_provider: { reportId: report.id, provider: "sage" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "sage", subGroup: "" } },
     });
     expect(newRef.status).toBe("posted");
     const refreshed = await prisma.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
@@ -300,14 +300,14 @@ describe("sageIntacctLiveAdapter.void", () => {
     // Posted by someone else (post has its own self-dealing guard, so the owner can't post it).
     await adapter.post([report.id], await baseCtx(actor.id));
     const before = await prisma.accountingExportRef.findUniqueOrThrow({
-      where: { reportId_provider: { reportId: report.id, provider: "sage" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "sage", subGroup: "" } },
     });
 
     await expect(adapter.void(report.id, await baseCtx(owner.id))).rejects.toThrow(/cannot void your own report/);
 
     expect(client.reverseBill).not.toHaveBeenCalled();
     const after = await prisma.accountingExportRef.findUnique({
-      where: { reportId_provider: { reportId: report.id, provider: "sage" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "sage", subGroup: "" } },
     });
     expect(after).not.toBeNull();
     expect(after!.externalId).toBe(before.externalId);

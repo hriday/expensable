@@ -129,7 +129,7 @@ describe("quickbooksOnlineAdapter.post", () => {
     expect(createdBills.size).toBe(1);
 
     const ref = await prisma.accountingExportRef.findUnique({
-      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "quickbooks", subGroup: "" } },
     });
     expect(ref).not.toBeNull();
     expect(ref!.externalId).toBe("42");
@@ -163,7 +163,7 @@ describe("quickbooksOnlineAdapter.post", () => {
     expect(client.createBill).not.toHaveBeenCalled();
 
     const ref = await prisma.accountingExportRef.findUnique({
-      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "quickbooks", subGroup: "" } },
     });
     expect(ref).toBeNull();
     const refreshed = await prisma.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
@@ -210,7 +210,7 @@ describe("quickbooksOnlineAdapter.post", () => {
     expect(client.createBill).not.toHaveBeenCalled();
 
     const ref = await prisma.accountingExportRef.findUnique({
-      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "quickbooks", subGroup: "" } },
     });
     expect(ref).toBeNull();
     const refreshed = await prisma.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
@@ -232,7 +232,7 @@ describe("quickbooksOnlineAdapter.post", () => {
     expect(createdBills.size).toBe(1);
     expect(
       await prisma.accountingExportRef.findUnique({
-        where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+        where: { reportId_provider_subGroup: { reportId: report.id, provider: "quickbooks", subGroup: "" } },
       })
     ).toBeNull();
     expect((await prisma.expenseReport.findUniqueOrThrow({ where: { id: report.id } })).exportedAt).toBeNull();
@@ -244,7 +244,7 @@ describe("quickbooksOnlineAdapter.post", () => {
     expect(createdBills.size).toBe(1); // still exactly one distinct Bill — no duplicate create
 
     const ref = await prisma.accountingExportRef.findUnique({
-      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "quickbooks", subGroup: "" } },
     });
     expect(ref).not.toBeNull();
     expect(ref!.externalId).toBe("42");
@@ -263,7 +263,7 @@ describe("quickbooksOnlineAdapter.void", () => {
 
     await adapter.post([report.id], await ctxFor(actor.id));
     const ref = await prisma.accountingExportRef.findUniqueOrThrow({
-      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "quickbooks", subGroup: "" } },
     });
 
     await adapter.void(report.id, await ctxFor(actor.id));
@@ -271,7 +271,7 @@ describe("quickbooksOnlineAdapter.void", () => {
     expect(client.deleteBill).toHaveBeenCalledWith(ref.externalId, ref.syncToken);
 
     const after = await prisma.accountingExportRef.findUnique({
-      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "quickbooks", subGroup: "" } },
     });
     expect(after).toBeNull();
     const refreshed = await prisma.expenseReport.findUniqueOrThrow({ where: { id: report.id } });
@@ -312,7 +312,7 @@ describe("quickbooksOnlineAdapter.void", () => {
 
     // A fresh, single ref pointing at the new Bill; exportedAt re-stamped.
     const ref = await prisma.accountingExportRef.findUniqueOrThrow({
-      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "quickbooks", subGroup: "" } },
     });
     expect(ref.externalId).toBe("43");
     expect(ref.status).toBe("posted");
@@ -330,7 +330,7 @@ describe("quickbooksOnlineAdapter.void", () => {
     // Posted by someone else (post has its own self-dealing guard, so the owner can't post it).
     await adapter.post([report.id], await ctxFor(actor.id));
     const before = await prisma.accountingExportRef.findUniqueOrThrow({
-      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "quickbooks", subGroup: "" } },
     });
 
     // The OWNER tries to void their own report → rejected, nothing touched.
@@ -338,7 +338,7 @@ describe("quickbooksOnlineAdapter.void", () => {
 
     expect(client.deleteBill).not.toHaveBeenCalled();
     const after = await prisma.accountingExportRef.findUnique({
-      where: { reportId_provider: { reportId: report.id, provider: "quickbooks" } },
+      where: { reportId_provider_subGroup: { reportId: report.id, provider: "quickbooks", subGroup: "" } },
     });
     expect(after).not.toBeNull();
     expect(after!.externalId).toBe(before.externalId);

@@ -489,10 +489,11 @@ model AccountingExportRef {
   externalType String // "Bill"
   syncToken    String
   status       String // "posted" | "voided"
+  subGroup     String        @default("") // "" for single-bill providers (QBO/Xero/Sage); NetSuite subsidiary id (one ref per subsidiary)
   postedById   String?
   postedBy     User?         @relation(fields: [postedById], references: [id])
   postedAt     DateTime      @default(now())
 
-  @@unique([reportId, provider])
+  @@unique([reportId, provider, subGroup])
   @@index([provider, realmId, externalId])
 }

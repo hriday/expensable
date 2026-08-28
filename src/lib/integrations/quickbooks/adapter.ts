@@ -159,7 +159,7 @@ async function postOne(
 
   // Already-exported — a live ref OR exportedAt set blocks a fresh post unless reexport.
   const existingRef = await db.accountingExportRef.findUnique({
-    where: { reportId_provider: { reportId, provider: PROVIDER } },
+    where: { reportId_provider_subGroup: { reportId, provider: PROVIDER, subGroup: "" } },
   });
   if (!ctx.reexport && (existingRef !== null || report.exportedAt !== null)) {
     return { reportId, ok: false, error: `report already exported: ${report.name}` };
@@ -240,7 +240,7 @@ async function postOne(
     // already present) updates it in place — either way exactly one ref per report+provider, so
     // there is never a duplicate ref even across the idempotent retry path.
     await tx.accountingExportRef.upsert({
-      where: { reportId_provider: { reportId, provider: PROVIDER } },
+      where: { reportId_provider_subGroup: { reportId, provider: PROVIDER, subGroup: "" } },
       create: {
         reportId,
         provider: PROVIDER,
@@ -316,7 +316,7 @@ export function buildAdapter(getClient: GetClient): LiveExportAdapter {
       }
 
       const ref = await db.accountingExportRef.findUnique({
-        where: { reportId_provider: { reportId, provider: PROVIDER } },
+        where: { reportId_provider_subGroup: { reportId, provider: PROVIDER, subGroup: "" } },
       });
       if (!ref) throw new Error(`no QuickBooks export to void for report ${reportId}`);
 

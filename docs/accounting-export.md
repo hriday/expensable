@@ -14,11 +14,11 @@ export settings in bulk, see [`docs/configuration.md`](./configuration.md).
 
 Every export target — Sage Intacct, QuickBooks, Xero, NetSuite, or a fully
 custom CSV — plugs into the same `ExportAdapter` interface
-(`src/lib/export/adapter.ts`). Two targets, `quickbooks-online` and
-`xero-online`, are different in kind: instead of building a downloadable
-file they post directly to an external API. See Sections 9–10 ("Live
-connectors") for those two; the rest of this section covers the
-file-building `ExportAdapter` shape every other target uses.
+(`src/lib/export/adapter.ts`). Three targets, `quickbooks-online`,
+`xero-online`, and `sage-intacct-live`, are different in kind: instead of
+building a downloadable file they post directly to an external API. See
+Sections 9–11 ("Live connectors") for those three; the rest of this section
+covers the file-building `ExportAdapter` shape every other target uses.
 
 ```ts
 interface ExportAdapter {
@@ -56,6 +56,7 @@ const REGISTRY: Record<ExportTargetId, ExportAdapter | LiveExportAdapter> = {
   "custom-csv": genericCsvAdapter,
   "quickbooks-online": quickbooksOnlineAdapter,
   "xero-online": xeroOnlineAdapter,
+  "sage-intacct-live": sageIntacctLiveAdapter,
 };
 ```
 
@@ -70,7 +71,7 @@ Sage Intacct is the one target with its own bespoke adapter and CSV shape.
 ```ts
 EXPORT_TARGET_IDS = [
   "sage-intacct", "quickbooks", "xero", "netsuite", "custom-csv",
-  "quickbooks-online", "xero-online",
+  "quickbooks-online", "xero-online", "sage-intacct-live",
 ]
 DEFAULT_EXPORT_TARGET = "sage-intacct"
 ```
@@ -338,17 +339,18 @@ where finance toggles this per report.
 
 Every target in Sections 1–8 downloads a file — Finance uploads or imports
 it into the accounting system by hand. `quickbooks-online` ("QuickBooks
-Online — live sync") and `xero-online` (Section 10) are a different kind
-of target entirely: each posts straight into a connected
-accounting company/organisation over the API, no file in between. Both
-resolve to a `LiveExportAdapter` (`src/lib/integrations/live-adapter.ts`),
-the second shape the registry (`src/lib/export/registry.ts`) can return
-alongside the file-building `ExportAdapter` — `post()`/`void()` instead of
-`build()`. `quickbooks-online` is a distinct target id from the
-`quickbooks` CSV preset (Section 3): the two coexist, picked independently
-from the same **Accounting target** dropdown on `/finance/export`, and
-nothing about configuring one affects the other. This section covers
-QuickBooks Online only — see Section 10 for the equivalent Xero connector.
+Online — live sync"), `xero-online` (Section 10), and `sage-intacct-live`
+(Section 11) are a different kind of target entirely: each posts straight
+into a connected accounting company/organisation over the API, no file in
+between. All three resolve to a `LiveExportAdapter`
+(`src/lib/integrations/live-adapter.ts`), the second shape the registry
+(`src/lib/export/registry.ts`) can return alongside the file-building
+`ExportAdapter` — `post()`/`void()` instead of `build()`. `quickbooks-online`
+is a distinct target id from the `quickbooks` CSV preset (Section 3): the two
+coexist, picked independently from the same **Accounting target** dropdown on
+`/finance/export`, and nothing about configuring one affects the other. This
+section covers QuickBooks Online only — see Section 10 for the equivalent
+Xero connector and Section 11 for Sage Intacct's.
 
 For connecting an Intuit Developer app and setting
 `QBO_CLIENT_ID`/`QBO_CLIENT_SECRET`/`QBO_ENVIRONMENT`, see
@@ -574,3 +576,44 @@ only way to correct an already-posted report.
   status back from Xero into the app.
 - **NetSuite is not a live connector.** Only the CSV preset exists for it
   (Section 3); this section describes Xero only.
+
+## 11. Live connectors (Sage Intacct)
+
+`sage-intacct-live` (labeled **"Sage Intacct (live sync)"**, both on
+**Finance → Rules**'s settings header and on the **Accounting target**
+dropdown itself — distinct from the plain "Sage Intacct" entry, the
+`sage-intacct` CSV target described in Sections 3–4) posts an approved
+report straight into a connected Sage Intacct company over Intacct's XML Web
+Services gateway, instead of building a downloadable CSV. It resolves to its
+own `LiveExportAdapter` (`src/lib/integrations/sage/adapter.ts`'s
+`sageIntacctLiveAdapter`). Unlike QuickBooks and Xero, Sage has no OAuth —
+connecting is a credentials form (Company ID, web-services user, password),
+not a redirect; see [`docs/deploy/setup-sage-live.md`](./deploy/setup-sage-live.md)
+for the `SAGE_SENDER_ID`/`SAGE_SENDER_PASSWORD` sender license, the
+dedicated-user guidance, and the connect flow, and
+[`docs/deploy/smoke-sage.md`](./deploy/smoke-sage.md) for a manual
+end-to-end sandbox checklist (connect, configure, post, verify, void,
+re-post).
+
+One approved report becomes one Sage Intacct AP **Bill** (`create_bill`,
+action `Submit` or `Draft` per the configured `postingMode`), the same
+reimbursement-as-A/P model as the QuickBooks Bill and Xero ACCPAY invoice
+above. Each receipt line posts the **net** CAD amount (gross minus tax, same
+rule the `sage-intacct` CSV target uses) plus a separate tax line. The
+vendor is resolved by a configurable **vendor mode** (`payeeMode` —
+per-employee by exact `VENDORID` match, or one shared `singleVendorId`) and
+the GL account by `glCode`, with an optional `accountOverrides` map — both
+**fail-closed**, the same convention as every other live connector. Void
+calls Intacct's `reverse_bill` (a reversing entry, not a deletion) and, like
+Xero, supports void-to-redo: voiding clears the local export ref so the
+report can be posted fresh with a brand-new bill.
+
+**Tax detail names are configured on the CSV target, not here.** The one
+Sage-specific wrinkle: `taxDetailTaxable`/`taxDetailExempt` are read from the
+existing `sage-intacct` (CSV) target's stored config (Section 4), not from
+`sage-intacct-live`'s own `configSchema` — the two targets share that one
+setting. A taxed receipt fails to post with "Sage taxable tax-detail name is
+not configured" until `taxDetailTaxable` is set under the **Sage Intacct**
+(CSV) settings screen, even while `sage-intacct-live` is the active target.
+See [`docs/deploy/setup-sage-live.md`](./deploy/setup-sage-live.md) for the
+exact steps.

@@ -21,6 +21,9 @@ import { POST as adminSettingsPOST } from "@/app/api/admin/settings/route";
 const mockedAuth = vi.mocked(auth);
 const db = new PrismaClient();
 afterAll(async () => {
+  // Don't leak a custom billNoTemplate (set by a later test in this file) into other db-suite
+  // files that read exportConfig regardless of run order (e.g. sage-adapter.test.ts).
+  await db.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget"] } } });
   await db.$disconnect();
 });
 

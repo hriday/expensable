@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 import { PrismaClient, ReceiptSource, ReportStatus, Role } from "@prisma/client";
 import { buildAdapter } from "@/lib/integrations/sage/adapter";
 import { getSettings } from "@/lib/settings";
@@ -7,6 +7,14 @@ import type { SageClient } from "@/lib/integrations/sage/client";
 import { deriveExternalId, type SageLiveConfig } from "@/lib/integrations/sage/mapping";
 
 const prisma = new PrismaClient();
+
+beforeEach(async () => {
+  // Cross-file isolation: another db-suite file (sage.test.ts) can leave a custom
+  // exportConfig["sage-intacct"].billNoTemplate behind, which getSettings() here would
+  // otherwise inherit regardless of run order — clear it before every test reads settings.
+  await prisma.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget"] } } });
+});
+
 afterAll(async () => {
   // Cross-file isolation lesson from the Xero branch: never leave exportConfig/
   // activeExportTarget rows behind — a leaked exportConfig broke admin-categories.test.ts.

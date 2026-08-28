@@ -36,7 +36,11 @@ function getAuthSecret(): string {
   return secret;
 }
 
-export function buildAuthorizeUrl(cfg: OAuthProviderConfig & { redirectUri: string }, state: string): string {
+export function buildAuthorizeUrl(
+  cfg: OAuthProviderConfig & { redirectUri: string },
+  state: string,
+  opts: { codeChallenge?: string } = {},
+): string {
   const params = new URLSearchParams({
     client_id: cfg.clientId,
     scope: cfg.scope,
@@ -44,6 +48,12 @@ export function buildAuthorizeUrl(cfg: OAuthProviderConfig & { redirectUri: stri
     response_type: "code",
     state,
   });
+  // PKCE (RFC 7636) — additive: only NetSuite passes a challenge; QBO/Xero pass none and are
+  // unaffected.
+  if (opts.codeChallenge) {
+    params.set("code_challenge", opts.codeChallenge);
+    params.set("code_challenge_method", "S256");
+  }
   return `${cfg.authorizeUrl}?${params.toString()}`;
 }
 
@@ -68,6 +78,14 @@ export function verifyState(state: string): boolean {
   const expectedBuf = Buffer.from(expectedSig);
   if (sigBuf.length !== expectedBuf.length) return false;
   return crypto.timingSafeEqual(sigBuf, expectedBuf);
+}
+
+// PKCE (RFC 7636) — NetSuite's OAuth2 token exchange REQUIRES a code_verifier. Additive: QBO and
+// Xero don't use PKCE and never pass a challenge/verifier, so their flows are unaffected.
+export function pkce(): { verifier: string; challenge: string } {
+  const verifier = crypto.randomBytes(48).toString("base64url"); // 64 base64url chars
+  const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+  return { verifier, challenge };
 }
 
 function basicAuthHeader(cfg: OAuthProviderConfig): string {
@@ -119,12 +137,15 @@ export async function exchangeCode(
   code: string,
   redirectUri: string,
   fetchImpl: FetchImpl = fetch,
+  opts: { codeVerifier?: string } = {},
 ): Promise<TokenResponse> {
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code,
     redirect_uri: redirectUri,
   });
+  // PKCE — additive: only NetSuite sends a verifier; QBO/Xero call sites omit it, unaffected.
+  if (opts.codeVerifier) body.set("code_verifier", opts.codeVerifier);
   return postTokenRequest(cfg, body, fetchImpl, "code exchange");
 }
 

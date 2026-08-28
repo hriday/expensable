@@ -18,7 +18,9 @@ beforeAll(() => {
   process.env.APP_ENCRYPTION_KEY = crypto.randomBytes(32).toString("base64");
 });
 
-afterAll(() => {
+afterAll(async () => {
+  // Leave no row behind — symmetry with tests/db/connection-store.test.ts.
+  await db.accountingConnection.deleteMany({ where: { provider: "sage" } });
   process.env.APP_ENCRYPTION_KEY = origKey;
 });
 

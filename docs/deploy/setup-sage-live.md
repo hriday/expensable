@@ -139,10 +139,10 @@ form, setting these fields requires a brief target switch:
 1. On `/finance/export`, temporarily set **Accounting target** to **Sage
    Intacct** (the plain CSV entry).
 2. Go to **Finance → Rules** (or **Admin → Sage dimensions**, which renders
-   the same card) and set **Taxable tax detail** to the Sage `TAX_DETAILID`
+   the same card) and set **Taxable TAX_DETAILID** to the Sage `TAX_DETAILID`
    name a taxed line should post against — there is **no default**; a taxed
-   receipt cannot post at all until this is set. Optionally set **Exempt tax
-   detail** too (defaults to `"GST Exempt Purchase"` if left blank). Save.
+   receipt cannot post at all until this is set. Optionally set **Exempt
+   TAX_DETAILID** too (defaults to `"GST Exempt Purchase"` if left blank). Save.
 3. Switch **Accounting target** back to **Sage Intacct (live sync)**.
 
 Both targets read the same stored `exportConfig["sage-intacct"]` slice, so
@@ -175,3 +175,9 @@ web-services user credentials entered in step 3.
    bill, and voiding it — run through [smoke-sage.md](./smoke-sage.md) against
    a Sage Intacct **sandbox** company before ever pointing this at a
    production Intacct company.
+4. **Don't double-fire a post.** If two finance users click **Post** on the
+   same report within the same brief window, each request can create its own
+   Sage bill — Intacct doesn't enforce `externalid` uniqueness by default, so
+   the app's own already-exported guard can't fully close that race.
+   Configuring Intacct to enforce `externalid` uniqueness on `APBILL` closes
+   the window.

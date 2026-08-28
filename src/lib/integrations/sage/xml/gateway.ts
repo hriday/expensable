@@ -143,14 +143,14 @@ export class SageXmlClient implements SageClient {
   }
 
   async findBillByExternalId(externalId: string): Promise<{ recordNo: string } | null> {
-    const fn = `<function controlid="${escapeXml(this.nextControlId())}"><readByQuery><object>APBILL</object><fields>RECORDNO</fields><query>EXTERNALID = '${escapeXml(externalId.replace(/'/g, "\\'"))}'</query><pagesize>1</pagesize></readByQuery></function>`;
+    const fn = `<function controlid="${escapeXml(this.nextControlId())}"><readByQuery><object>APBILL</object><fields>RECORDNO</fields><query>EXTERNALID = '${escapeXml(externalId.replace(/'/g, "''"))}'</query><pagesize>1</pagesize></readByQuery></function>`;
     const results = await this.sessionSend(fn);
     const row = results[0]?.objects[0];
     return row?.RECORDNO ? { recordNo: String(row.RECORDNO) } : null;
   }
 
   async findVendorId(vendorId: string): Promise<string | null> {
-    const fn = `<function controlid="${escapeXml(this.nextControlId())}"><readByQuery><object>VENDOR</object><fields>VENDORID</fields><query>VENDORID = '${escapeXml(vendorId.replace(/'/g, "\\'"))}'</query><pagesize>1</pagesize></readByQuery></function>`;
+    const fn = `<function controlid="${escapeXml(this.nextControlId())}"><readByQuery><object>VENDOR</object><fields>VENDORID</fields><query>VENDORID = '${escapeXml(vendorId.replace(/'/g, "''"))}'</query><pagesize>1</pagesize></readByQuery></function>`;
     const results = await this.sessionSend(fn);
     const row = results[0]?.objects[0];
     return row?.VENDORID ? String(row.VENDORID) : null;

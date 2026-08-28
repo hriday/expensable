@@ -28,11 +28,11 @@ is an optional integration, not every deploy uses it.
   [setup-sage-live.md](./setup-sage-live.md)'s "Tax detail names" section. On
   `/finance/export`, temporarily switch **Accounting target** to **Sage
   Intacct** (the plain CSV entry), go to **Finance → Rules**, and set
-  **Taxable tax detail** to a `TAX_DETAILID` name that exists in your sandbox
-  company (**Tax → Setup → Tax Details** in the Intacct UI). Leave **Exempt
-  tax detail** as its default (`"GST Exempt Purchase"`) unless your sandbox
-  uses a different exempt detail name. Save, then switch **Accounting
-  target** back to **Sage Intacct (live sync)**.
+  **Taxable TAX_DETAILID** to a `TAX_DETAILID` name that exists in your
+  sandbox company (**Tax → Setup → Tax Details** in the Intacct UI). Leave
+  **Exempt TAX_DETAILID** as its default (`"GST Exempt Purchase"`) unless
+  your sandbox uses a different exempt detail name. Save, then switch
+  **Accounting target** back to **Sage Intacct (live sync)**.
 
 - [ ] **3. Configure the live connector's own settings.** Still on **Finance
   → Rules** (now showing the Sage Intacct (live sync) form since that's the
@@ -101,7 +101,13 @@ is an optional integration, not every deploy uses it.
   an "already exported" error for that report — it does not create a second
   bill. (The underlying protection is two-layer: the app's own
   already-exported guard, plus `findBillByExternalId` on the same
-  deterministic `externalid` if that guard were ever bypassed.)
+  deterministic `externalid` if that guard were ever bypassed.) Note this
+  only protects sequential posts of the same report — if two finance users
+  click **Post** on the same report within the same brief window, each
+  request can race past the guard and create its own Sage bill, since
+  Intacct doesn't enforce `externalid` uniqueness by default. Don't double-fire
+  a post in production; configuring Intacct to enforce `externalid` uniqueness
+  on `APBILL` closes this window.
 
 - [ ] **10. Void it.** Under **Already exported**, click **Void** on the test
   report's row. Expected: the row disappears from "Already exported"; back in

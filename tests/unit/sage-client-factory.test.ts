@@ -91,4 +91,31 @@ describe("SageXmlClient", () => {
     const c2 = new SageXmlClient({ senderId: "S", senderPassword: "P", creds: { companyId: "CO", userId: "u", userPassword: "p" }, fetchImpl: fakeFetch([sessionResponse, periodLock]).impl });
     await expect(c2.reverseBill("555", new Date("2026-08-27T00:00:00Z"))).rejects.toThrow(/period is locked/);
   });
+
+  it("escapes a literal single quote in a query value by doubling it (Intacct SQL-style), not with a backslash", async () => {
+    const emptyQueryResponse = `<response>
+      <control><status>success</status></control>
+      <operation>
+        <authentication><status>success</status></authentication>
+        <result><status>success</status><controlid>f</controlid>
+          <data listtype="objects" count="0"></data>
+        </result>
+      </operation>
+    </response>`;
+
+    const { impl, bodies } = fakeFetch([sessionResponse, emptyQueryResponse]);
+    const client = new SageXmlClient({
+      senderId: "S",
+      senderPassword: "P",
+      creds: { companyId: "CO", userId: "u", userPassword: "p" },
+      fetchImpl: impl,
+    });
+
+    const result = await client.findVendorId("O'Brien");
+
+    expect(result).toBeNull();
+    // bodies[0] mints the session; bodies[1] is the readByQuery request.
+    expect(bodies[1]).toContain("O&apos;&apos;Brien");
+    expect(bodies[1]).not.toMatch(/\\'/);
+  });
 });

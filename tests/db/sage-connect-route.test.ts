@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from "vitest";
+import crypto from "node:crypto";
 import { db } from "@/lib/db";
 import { validateAndSaveSageConnection } from "@/lib/integrations/sage/connect";
 import { getConnection } from "@/lib/integrations/connection-store";
@@ -10,6 +11,16 @@ const authFail = `<response><control><status>success</status></control><operatio
 function fetchWith(responses: string[]) {
   return vi.fn(async () => ({ ok: true, status: 200, text: async () => responses.shift() ?? "" })) as unknown as typeof fetch;
 }
+
+const origKey = process.env.APP_ENCRYPTION_KEY;
+
+beforeAll(() => {
+  process.env.APP_ENCRYPTION_KEY = crypto.randomBytes(32).toString("base64");
+});
+
+afterAll(() => {
+  process.env.APP_ENCRYPTION_KEY = origKey;
+});
 
 describe("validateAndSaveSageConnection", () => {
   beforeEach(async () => {

@@ -23,7 +23,7 @@ import { formatMoney } from "@/lib/format";
 import type { ReportRow } from "./ExportView";
 import type { PostResult } from "@/lib/integrations/live-adapter";
 
-export type LiveProvider = "quickbooks" | "xero" | "sage";
+export type LiveProvider = "quickbooks" | "xero" | "sage" | "netsuite";
 
 export type LiveExportPanelProps = {
   provider: LiveProvider;

@@ -14,6 +14,7 @@ import { isLive } from "@/lib/integrations/live-adapter";
 import { getConnection } from "@/lib/integrations/connection-store";
 import type { QboLiveConfig } from "@/lib/integrations/quickbooks/mapping";
 import type { XeroLiveConfig } from "@/lib/integrations/xero/mapping";
+import type { NetSuiteLiveConfig } from "@/lib/integrations/netsuite/mapping";
 import type { SageLiveConfig } from "@/lib/integrations/sage/mapping";
 
 // One-line, target-neutral descriptions surfaced under the card's target header. Generic
@@ -211,6 +212,28 @@ export async function sagePanelProps(settings: Settings): Promise<SagePanelProps
   return {
     connected: connection !== null && connection.status === "connected",
     companyId: connection?.realmId ?? null,
+    config,
+  };
+}
+
+// Server prop builder for the NetSuite live-connector panel — mirrors xeroPanelProps (OAuth
+// connector). getConnection("netsuite")'s realmId holds the NetSuite account id; orgName is the
+// friendly "NetSuite <account>" label the callback stored.
+export interface NetSuitePanelProps {
+  connected: boolean;
+  orgLabel: string | null;
+  config: NetSuiteLiveConfig;
+}
+
+export async function netsuitePanelProps(settings: Settings): Promise<NetSuitePanelProps> {
+  const connection = await getConnection("netsuite");
+  const slice = getExportConfig(settings)["netsuite-online"];
+  const config = (
+    slice !== null && typeof slice === "object" && !Array.isArray(slice) ? slice : {}
+  ) as NetSuiteLiveConfig;
+  return {
+    connected: connection !== null && connection.status === "connected",
+    orgLabel: connection?.orgName ?? null,
     config,
   };
 }

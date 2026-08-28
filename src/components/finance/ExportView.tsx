@@ -12,6 +12,7 @@ import type {
   QuickBooksPanelProps as QboServerProps,
   XeroPanelProps as XeroServerProps,
   SagePanelProps as SageServerProps,
+  NetSuitePanelProps as NetSuiteServerProps,
 } from "@/lib/export/settings-card-props";
 
 // Spec E Task 9: generalized from SageExport.tsx (Sage-only) into a target-agnostic view.
@@ -102,11 +103,13 @@ export function ExportView({
   qbo,
   xero,
   sagePanel,
+  netsuitePanel,
 }: {
   initialTarget: ExportTargetId;
   qbo: QboServerProps;
   xero: XeroServerProps;
   sagePanel: SageServerProps;
+  netsuitePanel: NetSuiteServerProps;
 }) {
   const [lists, setLists] = useState<Lists>(EMPTY);
   const [loading, setLoading] = useState(true);
@@ -369,7 +372,7 @@ export function ExportView({
         {targetSaving && <span className="text-xs text-ink-3">Saving…</span>}
       </div>
 
-      {target === "quickbooks-online" || target === "xero-online" || target === "sage-intacct-live" ? (
+      {target === "quickbooks-online" || target === "xero-online" || target === "sage-intacct-live" || target === "netsuite-online" ? (
         // Live target: no downloadable file — LiveExportPanel owns its own connect/post/void
         // flow against the exportable/exported lists this component already fetches. Endpoints
         // and display labels are picked here by the active target so the same component serves
@@ -410,7 +413,7 @@ export function ExportView({
             loading={loading}
             onRefresh={refresh}
           />
-        ) : (
+        ) : target === "sage-intacct-live" ? (
           <LiveExportPanel
             provider="sage"
             connectMode="credentials"
@@ -425,6 +428,24 @@ export function ExportView({
             connected={sagePanel.connected}
             orgLabel={sagePanel.companyId ? `company ${sagePanel.companyId}` : null}
             payeeMode={sagePanel.config.payeeMode}
+            lists={lists}
+            loading={loading}
+            onRefresh={refresh}
+          />
+        ) : (
+          <LiveExportPanel
+            provider="netsuite"
+            providerLabel="NetSuite"
+            appLabel="NetSuite"
+            payeeNoun="vendor"
+            recordLabel="Bill"
+            connectHref="/api/finance/integrations/netsuite/connect"
+            postUrl="/api/finance/integrations/netsuite/post"
+            voidUrl="/api/finance/integrations/netsuite/void"
+            disconnectUrl="/api/finance/integrations/netsuite/disconnect"
+            connected={netsuitePanel.connected}
+            orgLabel={netsuitePanel.orgLabel}
+            payeeMode={netsuitePanel.config.payeeMode}
             lists={lists}
             loading={loading}
             onRefresh={refresh}

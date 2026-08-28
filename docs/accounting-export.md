@@ -14,10 +14,10 @@ export settings in bulk, see [`docs/configuration.md`](./configuration.md).
 
 Every export target — Sage Intacct, QuickBooks, Xero, NetSuite, or a fully
 custom CSV — plugs into the same `ExportAdapter` interface
-(`src/lib/export/adapter.ts`). Three targets, `quickbooks-online`,
-`xero-online`, and `sage-intacct-live`, are different in kind: instead of
-building a downloadable file they post directly to an external API. See
-Sections 9–11 ("Live connectors") for those three; the rest of this section
+(`src/lib/export/adapter.ts`). Four targets, `quickbooks-online`,
+`xero-online`, `sage-intacct-live`, and `netsuite-online`, are different in
+kind: instead of building a downloadable file they post directly to an
+external API. See Sections 9–12 ("Live connectors") for those four; the rest of this section
 covers the file-building `ExportAdapter` shape every other target uses.
 
 ```ts
@@ -57,6 +57,7 @@ const REGISTRY: Record<ExportTargetId, ExportAdapter | LiveExportAdapter> = {
   "quickbooks-online": quickbooksOnlineAdapter,
   "xero-online": xeroOnlineAdapter,
   "sage-intacct-live": sageIntacctLiveAdapter,
+  "netsuite-online": netsuiteOnlineAdapter,
 };
 ```
 
@@ -71,7 +72,7 @@ Sage Intacct is the one target with its own bespoke adapter and CSV shape.
 ```ts
 EXPORT_TARGET_IDS = [
   "sage-intacct", "quickbooks", "xero", "netsuite", "custom-csv",
-  "quickbooks-online", "xero-online", "sage-intacct-live",
+  "quickbooks-online", "xero-online", "sage-intacct-live", "netsuite-online",
 ]
 DEFAULT_EXPORT_TARGET = "sage-intacct"
 ```
@@ -617,3 +618,32 @@ not configured" until `taxDetailTaxable` is set under the **Sage Intacct**
 (CSV) settings screen, even while `sage-intacct-live` is the active target.
 See [`docs/deploy/setup-sage-live.md`](./deploy/setup-sage-live.md) for the
 exact steps.
+
+## 12. Live connectors (NetSuite)
+
+`netsuite-online` (labeled **"NetSuite (live sync)"** — distinct from the
+`netsuite` generic-CSV preset in Sections 3–4) posts an approved report into a
+connected NetSuite account as **Vendor Bill(s)** over the REST Web Services API,
+instead of building a CSV. It resolves to its own `LiveExportAdapter`
+(`src/lib/integrations/netsuite/adapter.ts`'s `netsuiteOnlineAdapter`). Auth is
+OAuth 2.0 authorization-code **with PKCE** (a NetSuite requirement) against
+account-scoped URLs built from `NETSUITE_ACCOUNT_ID`; the client id/secret come
+from `NETSUITE_CLIENT_ID`/`NETSUITE_CLIENT_SECRET`. See
+[`docs/deploy/setup-netsuite-live.md`](./deploy/setup-netsuite-live.md) for the
+integration-record setup, env vars, connect flow, and config, and
+[`docs/deploy/smoke-netsuite.md`](./deploy/smoke-netsuite.md) for a manual
+sandbox checklist.
+
+NetSuite is the one connector where **one report can become multiple bills**:
+each of this app's entities maps to a NetSuite **subsidiary** (via the required
+`subsidiaryMap` config), and a Vendor Bill is single-subsidiary, so a report
+whose receipts span entities is split into **one bill per subsidiary**, each
+holding that subsidiary's expense lines. This is why `AccountingExportRef`
+carries a `subGroup` column (the subsidiary id) and its unique is
+`[reportId, provider, subGroup]` — the single-bill connectors (QuickBooks, Xero,
+Sage) simply use `subGroup = ""`, one ref per report. Idempotency is native:
+each bill is written by `upsert`-by-external-id (generation-keyed on the report's
+prior void count), so retries never duplicate. A **void** deletes every Vendor
+Bill for the report (NetSuite has no clean vendor-bill reversal). Bills use the
+vendor bill **expense** sublist (GL-coded lines), CAD only in v1, with no tax
+breakdown pushed.

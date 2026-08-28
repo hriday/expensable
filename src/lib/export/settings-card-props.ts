@@ -26,6 +26,7 @@ const TARGET_DESCRIPTIONS: Record<ExportTargetId, string> = {
   "custom-csv": "A fully custom CSV — choose exactly which columns to emit, in what order.",
   "quickbooks-online": "Posts directly to QuickBooks Online via its API — no CSV download.",
   "xero-online": "Posts approved reports directly to Xero as ACCPAY bills via its API — no CSV download.",
+  "sage-intacct-live": "Posts approved reports directly to Sage Intacct as AP bills via its API — no CSV download.",
 };
 
 // Human labels for the generic-CSV column field ids (the id catalog itself lives in

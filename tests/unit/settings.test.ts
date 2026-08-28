@@ -46,6 +46,7 @@ describe("EXPORT_TARGET_IDS", () => {
       "custom-csv",
       "quickbooks-online",
       "xero-online",
+      "sage-intacct-live",
     ]);
   });
 });

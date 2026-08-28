@@ -15,6 +15,7 @@ export const EXPORT_TARGET_IDS = [
   "custom-csv",
   "quickbooks-online",
   "xero-online",
+  "sage-intacct-live",
 ] as const;
 export type ExportTargetId = (typeof EXPORT_TARGET_IDS)[number];
 export const DEFAULT_EXPORT_TARGET: ExportTargetId = "sage-intacct";

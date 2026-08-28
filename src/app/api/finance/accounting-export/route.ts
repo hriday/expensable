@@ -110,7 +110,10 @@ export async function POST(req: NextRequest) {
       ? getExportConfig(settings)["sage-intacct"]
       : resolveGenericConfig(
           settings,
-          targetId as Exclude<typeof targetId, "sage-intacct" | "quickbooks-online" | "xero-online">
+          targetId as Exclude<
+            typeof targetId,
+            "sage-intacct" | "quickbooks-online" | "xero-online" | "sage-intacct-live"
+          >
         );
 
   try {

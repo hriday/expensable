@@ -28,6 +28,7 @@ const TARGET_LABELS: Record<ExportTargetId, string> = {
   // this id today; a later task adds the "Post to QuickBooks" flow this label belongs to.
   "quickbooks-online": "QuickBooks Online (live sync)",
   "xero-online": "Xero (live sync)",
+  "sage-intacct-live": "Sage Intacct (live sync)",
 };
 
 // Matches GET /api/finance/accounting-export's per-report shape exactly (owner is a

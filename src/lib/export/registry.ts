@@ -18,6 +18,7 @@ import { genericCsvAdapter } from "./adapters/generic-csv";
 import type { LiveExportAdapter } from "@/lib/integrations/live-adapter";
 import { quickbooksOnlineAdapter } from "@/lib/integrations/quickbooks/adapter";
 import { xeroOnlineAdapter } from "@/lib/integrations/xero/adapter";
+import { sageIntacctLiveAdapter } from "@/lib/integrations/sage/adapter";
 
 const REGISTRY: Record<ExportTargetId, ExportAdapter | LiveExportAdapter> = {
   "sage-intacct": sageIntacctAdapter,
@@ -27,6 +28,7 @@ const REGISTRY: Record<ExportTargetId, ExportAdapter | LiveExportAdapter> = {
   "custom-csv": genericCsvAdapter,
   "quickbooks-online": quickbooksOnlineAdapter,
   "xero-online": xeroOnlineAdapter,
+  "sage-intacct-live": sageIntacctLiveAdapter,
 };
 
 export function resolveAdapter(id: ExportTargetId): ExportAdapter | LiveExportAdapter {

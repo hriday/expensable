@@ -47,6 +47,7 @@ describe("EXPORT_TARGET_IDS", () => {
       "quickbooks-online",
       "xero-online",
       "sage-intacct-live",
+      "netsuite-online",
     ]);
   });
 });

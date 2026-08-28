@@ -16,6 +16,7 @@ export const EXPORT_TARGET_IDS = [
   "quickbooks-online",
   "xero-online",
   "sage-intacct-live",
+  "netsuite-online",
 ] as const;
 export type ExportTargetId = (typeof EXPORT_TARGET_IDS)[number];
 export const DEFAULT_EXPORT_TARGET: ExportTargetId = "sage-intacct";

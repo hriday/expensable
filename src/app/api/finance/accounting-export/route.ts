@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
           settings,
           targetId as Exclude<
             typeof targetId,
-            "sage-intacct" | "quickbooks-online" | "xero-online" | "sage-intacct-live"
+            "sage-intacct" | "quickbooks-online" | "xero-online" | "sage-intacct-live" | "netsuite-online"
           >
         );
 

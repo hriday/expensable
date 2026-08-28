@@ -30,6 +30,7 @@ const TARGET_LABELS: Record<ExportTargetId, string> = {
   "quickbooks-online": "QuickBooks Online (live sync)",
   "xero-online": "Xero (live sync)",
   "sage-intacct-live": "Sage Intacct (live sync)",
+  "netsuite-online": "NetSuite (live sync)",
 };
 
 // Matches GET /api/finance/accounting-export's per-report shape exactly (owner is a

@@ -34,7 +34,11 @@ afterAll(async () => {
 // scoped per test, so still reset before every test - now by deleting exportConfig (and
 // activeExportTarget, for the same reason) wholesale rather than three separate keys.
 beforeEach(async () => {
-  await db.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget"] } } });
+  // homeCurrency included: the CSV assertions below pin BASECURR/CURRENCY to CAD, and homeCurrency
+  // is a shared AppSetting another db-suite file (config-io-*) may have left non-default. Delete it
+  // so buildSageExport defaults to CAD regardless of run order. (The "home currency" describe sets
+  // its own EUR and cleans up in a finally.)
+  await db.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget", "homeCurrency"] } } });
 });
 
 // Spec E Task 3: writes {billNoTemplate, taxDetailTaxable, taxDetailExempt, locationId,

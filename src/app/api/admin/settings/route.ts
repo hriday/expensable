@@ -31,8 +31,14 @@ export async function GET() {
   return NextResponse.json({ settings });
 }
 
+// homeCurrency: the org's reporting currency — a 3-letter uppercase ISO-4217 code. setSetting
+// re-validates against the same CURRENCY_RE (defense in depth), so this shape check just gives a
+// clean 400 before the write.
+const homeCurrency = z.string().trim().regex(/^[A-Z]{3}$/, "must be a 3-letter ISO-4217 code (e.g. USD)");
+
 const patchSchema = z.object({
   qcRegistered: z.boolean().optional(),
+  homeCurrency: homeCurrency.optional(),
   brandPrimary: hexColor.optional(),
   brandPrimaryForeground: hexColor.optional(),
   brandAccent: hexColor.optional(),
@@ -55,6 +61,9 @@ export async function POST(req: NextRequest) {
   try {
     if (data.qcRegistered !== undefined) {
       await setSetting(actor.id, "qcRegistered", String(data.qcRegistered));
+    }
+    if (data.homeCurrency !== undefined) {
+      await setSetting(actor.id, "homeCurrency", data.homeCurrency);
     }
     if (data.brandPrimary !== undefined) {
       await setSetting(actor.id, "brandPrimary", data.brandPrimary);

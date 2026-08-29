@@ -2,7 +2,7 @@
 
 This document is for developers extending the app and DBAs/operators who
 need to look at or touch data directly. It documents every table
-(`prisma/schema.prisma` is the authority — this reflects all 17 models at
+(`prisma/schema.prisma` is the authority — this reflects all 22 models at
 HEAD), gives runnable read-only SQL, and says plainly which changes are
 safe to make by hand and which are not. It does not repeat the deployment
 topology or security layering (see `docs/architecture.md`) or the
@@ -209,7 +209,7 @@ reinventing something weaker.
 
 ## 6. Table reference
 
-All 17 models in `prisma/schema.prisma`, table names identical to model
+All 22 models in `prisma/schema.prisma`, table names identical to model
 names (no `@@map` anywhere in the schema, confirmed by `\dt` against the
 dev database — e.g. `"Receipt"`, `"ExpenseReport"`, quoting required in
 SQL because Postgres folds unquoted identifiers to lowercase).
@@ -378,6 +378,41 @@ details. Key columns: `chequeImagePath` (**filesystem pointer** into
 `BANKING_DIR`), `transitNumber`/`institutionNumber`/`accountNumber`
 (**sensitive — AES-256-GCM ciphertext**, format `iv:tag:ciphertext`
 base64; see the callout below), `confirmedAt`.
+
+**Entity.** A corporate entity / Sage `LOCATION_ID` dimension
+(admin-managed). Key columns: `name` (unique), `code` (unique — the
+`LOCATION_ID`), `active`, `isDefault` (exactly one row true at a time,
+server-enforced by an atomic flip plus a raw partial unique index
+`WHERE "isDefault" = true`). Relations: `receipts` (every receipt carries a
+required `entityId`).
+
+**Department.** A Sage `DEPT_ID` dimension (admin-managed). Key columns:
+`code` (unique), `name`, `active`. Relations: `users` — a user optionally
+belongs to one, and the export reads it through the receipt's owner.
+
+**AccountingConnection.** One row per connected **live** accounting
+provider. Key columns: `provider`, `realmId` (account/company/tenant id,
+`@@unique([provider, realmId])`), `accessToken`/`refreshToken`
+(**sensitive — AES-256-GCM ciphertext**: OAuth tokens, or a JSON
+`{userId, userPassword}` blob for Sage's session auth),
+`accessExpiresAt`/`refreshExpiresAt`, `status`, `orgName`. Read/written only
+through `src/lib/integrations/connection-store.ts` by the QuickBooks Online
+/ Xero / Sage Intacct / NetSuite live connectors.
+
+**AccountingExportRef.** One row per document posted into a live accounting
+system. Key columns: `reportId`, `provider`, `realmId`, `externalId` (the
+external record's id), `externalType`, `syncToken`, `status`, `subGroup`
+(`""` for the single-document connectors; the NetSuite subsidiary id when
+one report posts as several Vendor Bills), keyed
+`@@unique([reportId, provider, subGroup])`. This is what makes a live export
+idempotent (retries adopt the existing record) and voidable.
+
+**Job.** The durable Postgres-backed queue row used on the no-Redis path
+(`QUEUE_DRIVER=postgres`). Key columns: `queue`, `data` (JSON payload),
+`state` (`PENDING`/`ACTIVE`/`FAILED`), `attemptsMade`, `runAt`,
+`lockedAt`/`lockedBy`, `lastError`. Rows are claimed with
+`SELECT … FOR UPDATE SKIP LOCKED`; the BullMQ/Redis driver never touches
+this table. See Section 10.
 
 ### Sensitive columns
 

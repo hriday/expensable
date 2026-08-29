@@ -338,9 +338,13 @@ manager's own rights.
 
 ## 5. Data model
 
-The 16 models fall into three clusters, drawn separately so the
-relationship lines stay readable. `User` appears in the first two
-clusters — it is the same model.
+The data model's core relational clusters are drawn separately below so the
+relationship lines stay readable (`User` appears in the first two clusters —
+it is the same model). The diagrams are a curated view of the central
+records; the annotated list further down documents all 22 models,
+including the auth (`AuthIdentity`, `PasswordSetToken`, `UserEmail`),
+live-accounting (`AccountingConnection`, `AccountingExportRef`), and
+Postgres-queue (`Job`) tables.
 
 **People, access, and system records:**
 
@@ -470,7 +474,7 @@ above without further relationship lines. `PhoneVerification.userId` is a
 plain string field, not a declared Prisma relation: it references `User.id`
 by application convention only, with no DB-level foreign-key constraint.
 
-This is the authoritative model list at HEAD — 16 models, verified against
+This is the authoritative model list at HEAD — 22 models, verified against
 `prisma/schema.prisma` directly (not assumed from any planning document).
 
 **User.** One row per person, identity-provider-agnostic: role, manager
@@ -566,6 +570,40 @@ rather than overwriting.
 **BankingInfo.** One row per user holding a cheque image path and
 AES-256-GCM-encrypted transit/institution/account numbers for direct
 deposit.
+
+**AuthIdentity.** One row per linked sign-in provider for a user
+(`provider` + provider `subject`) — the pluggable-auth join table for
+Entra/Google/generic OIDC. Password sign-in needs no row here (it uses the
+user's optional `passwordHash` instead). See Section 4 and
+[docs/auth.md](./auth.md).
+
+**PasswordSetToken.** A single-use, time-limited set/forgot-password token,
+stored sha256-at-rest and consumed atomically when the user sets their
+password — issued by an admin invite or a forgot-password request.
+
+**UserEmail.** Additional verified email addresses linked to a user beyond
+their primary, used to match inbound (email-to-inbox) receipts and SSO
+identities to the right owner.
+
+**AccountingConnection.** One row per connected **live** accounting
+provider (`provider` + `realmId`/account id), holding AES-256-GCM-encrypted
+OAuth tokens (or, for Sage Intacct, session credentials), a status, and a
+friendly org/account label — the store the QuickBooks Online / Xero / Sage
+Intacct / NetSuite live connectors authenticate through
+(`@@unique([provider, realmId])`). See
+[`docs/accounting-export.md`](./accounting-export.md).
+
+**AccountingExportRef.** One row per posted document in a live accounting
+system: the report, provider, external record id/type, and a `subGroup`
+(empty `""` for the single-document connectors; the NetSuite subsidiary id
+when one report posts as several Vendor Bills). Keyed
+`@@unique([reportId, provider, subGroup])` — this is what makes a live
+export idempotent and voidable.
+
+**Job.** The durable Postgres-backed queue row used on the no-Redis path
+(`QUEUE_DRIVER=postgres`): queue name, JSON payload, state, attempt count,
+and `runAt`, claimed with `SELECT … FOR UPDATE SKIP LOCKED`. The
+BullMQ/Redis driver never touches it — see Section 6.
 
 ## 6. Async architecture
 

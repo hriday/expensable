@@ -57,10 +57,9 @@ export function SettingsForm({ initialSettings }: { initialSettings: InitialSett
       </label>
       {homeCurrency !== "CAD" && (
         <p className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800">
-          Heads up: a non-CAD reporting currency isn&apos;t fully supported by the export paths yet.
-          Live API sync (QuickBooks Online, Xero, Sage Intacct, NetSuite) requires CAD and will
-          refuse to post, and the Sage Intacct CSV still labels amounts CAD. FX conversion and
-          report totals do honor this setting. Full multi-currency export support is planned.
+          Exports post bills in this currency. Make sure it&apos;s enabled for the vendor/account
+          in your accounting system (QuickBooks Online, Xero, Sage Intacct, NetSuite), or a post
+          will be rejected with the system&apos;s own error.
         </p>
       )}
       <label className="flex items-center gap-2 text-sm">

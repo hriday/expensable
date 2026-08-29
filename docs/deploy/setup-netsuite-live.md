@@ -78,3 +78,7 @@ Under the connector's settings:
   clean vendor-bill reversal); it fails if a bill already has payments applied.
 - Two finance users posting the same report in the same brief window can each create a bill
   (NetSuite doesn't enforce external-id uniqueness by default) — don't double-fire a post.
+
+## Currency
+
+Bills post in the org home currency (**Admin → Settings → Reporting currency**, default CAD). Enable Multiple Currencies in NetSuite and set the vendor/subsidiary to transact in that currency, or the post is rejected with NetSuite's own error.

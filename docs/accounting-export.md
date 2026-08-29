@@ -94,6 +94,17 @@ Changing the active target does **not** touch any already-exported
 report's data; it only changes which adapter the next `POST` to
 `/api/finance/accounting-export` dispatches through.
 
+### Currency
+
+Every export path (the four live connectors and the Sage CSV) posts in the
+org's **home currency** — the `homeCurrency` setting from **Admin → Settings →
+Reporting currency** (default CAD). Amounts are the FX-converted home-currency
+totals; the currency string on the bill/CSV is the home currency
+(`homeCurrencyOf(settings)`). For the **live** connectors that currency must be
+enabled for the vendor/account in the target system, or the post is rejected
+with the system's own error. (Bills are the org's reimbursement liability, so
+they post in one reporting currency — not the receipts' original currencies.)
+
 ## 3. Built-in targets
 
 ### Sage Intacct — the fully-worked bespoke target

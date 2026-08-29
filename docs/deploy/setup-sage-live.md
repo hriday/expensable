@@ -181,3 +181,7 @@ web-services user credentials entered in step 3.
    the app's own already-exported guard can't fully close that race.
    Configuring Intacct to enforce `externalid` uniqueness on `APBILL` closes
    the window.
+
+## Currency
+
+Bills post in the org home currency (**Admin → Settings → Reporting currency**, default CAD), sent as `basecurr`/`currency` on the AP bill. That currency must exist in the Sage Intacct company, or the post is rejected with Intacct's own error.

@@ -95,12 +95,14 @@ export function buildBillInput(args: {
   action: "Submit" | "Draft";
   cfg: SageLiveConfig;
   taxDetail: { taxable: string | null; exempt: string };
+  currency: string;
 }): SageBillInput {
-  const { report, rows, vendorId, billNo, externalId, action, cfg, taxDetail } = args;
+  const { report, rows, vendorId, billNo, externalId, action, cfg, taxDetail, currency } = args;
   return {
     vendorId,
     billNo,
     externalId,
+    currency,
     postingDate: report.date,
     createdDate: report.date,
     description: report.name,

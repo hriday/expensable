@@ -108,6 +108,7 @@ describe("buildBillInput", () => {
       receipts,
       vendorId: "37",
       accountMap,
+      currency: "CAD",
       cfg: baseCfg,
     }) as Record<string, unknown>;
 
@@ -127,6 +128,18 @@ describe("buildBillInput", () => {
     expect(lines[1].Amount).toBe(45.5);
   });
 
+  it("uses the passed currency as CurrencyRef", () => {
+    const bill = buildBillInput({
+      report: { id: "report-1", name: "r", date: new Date("2026-01-01") },
+      receipts: [row({ glCode: "6000" })],
+      vendorId: "37",
+      accountMap,
+      cfg: baseCfg,
+      currency: "EUR",
+    }) as Record<string, unknown>;
+    expect(bill.CurrencyRef).toEqual({ value: "EUR" });
+  });
+
   it("trims nulls from Description when merchant or reason is missing", () => {
     const receipts = [row({ merchant: null, reason: null, glCode: "6000" })];
     const bill = buildBillInput({
@@ -134,6 +147,7 @@ describe("buildBillInput", () => {
       receipts,
       vendorId: "37",
       accountMap,
+      currency: "CAD",
       cfg: baseCfg,
     }) as Record<string, unknown>;
     const lines = bill.Line as Array<Record<string, unknown>>;
@@ -147,6 +161,7 @@ describe("buildBillInput", () => {
       receipts,
       vendorId: "37",
       accountMap,
+      currency: "CAD",
       cfg: { ...baseCfg, defaultTaxCodeId: "TAX1" },
     }) as Record<string, unknown>;
     const lines = bill.Line as Array<Record<string, unknown>>;
@@ -160,6 +175,7 @@ describe("buildBillInput", () => {
       receipts,
       vendorId: "37",
       accountMap,
+      currency: "CAD",
       cfg: baseCfg,
     }) as Record<string, unknown>;
     const lines = bill.Line as Array<Record<string, unknown>>;
@@ -173,6 +189,7 @@ describe("buildBillInput", () => {
       receipts,
       vendorId: "37",
       accountMap,
+      currency: "CAD",
     };
 
     const withAp = buildBillInput({ ...args, cfg: { ...baseCfg, apAccountId: "77" } }) as Record<string, unknown>;

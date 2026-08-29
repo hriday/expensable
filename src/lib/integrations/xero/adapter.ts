@@ -27,6 +27,7 @@ import { db } from "@/lib/db";
 import type { ExportContext, ExportConfigField } from "@/lib/export/adapter";
 import type { LiveExportAdapter, PostResult } from "@/lib/integrations/live-adapter";
 import { loadExportRows } from "@/lib/export/rows";
+import { homeCurrencyOf } from "@/lib/settings";
 import { xeroClientForActiveConnection, type XeroClient } from "@/lib/integrations/xero/client";
 import {
   resolveAccounts,
@@ -152,19 +153,11 @@ async function postOne(
     return { reportId, ok: false, error: `report already exported: ${report.name}` };
   }
 
-  // Base-currency guard (v1: CAD only). The invoice is always booked in CAD (mapping.ts
-  // hardcodes CurrencyCode: CAD), which is only correct when the Xero organisation's base
-  // currency is CAD. The current XeroClient exposes no org-info query, so the org base currency
-  // itself is NOT yet checkable here — we assert the app-side invariant we CAN see (homeCurrency
-  // must be CAD) and fail closed otherwise.
-  const home = ctx.settings.homeCurrency;
-  if (home && home.toUpperCase() !== "CAD") {
-    return {
-      reportId,
-      ok: false,
-      error: `Xero live export requires a CAD base currency for v1 (home currency is ${home})`,
-    };
-  }
+  // The invoice is booked in the org's home currency (mapping.ts sets CurrencyCode from it).
+  // The receipts' amounts are already the FX-converted home amounts; the currency must be
+  // enabled on the Xero contact/account or Xero rejects the create (surfaced as this report's
+  // failed PostResult).
+  const currency = homeCurrencyOf(ctx.settings);
 
   const rows = await loadExportRows([reportId]);
   if (rows.length === 0) {
@@ -191,6 +184,7 @@ async function postOne(
     receipts: rows,
     contactId,
     cfg,
+    currency,
   });
 
   // Deterministic Idempotency-Key — Xero dedupes a retried create-invoice by this key within a

@@ -111,8 +111,9 @@ export function buildVendorBillInput(args: {
   vendorId: string;
   subsidiaryId: string;
   cfg: NetSuiteLiveConfig;
+  currency: string;
 }): NsVendorBillInput {
-  const { report, rows, vendorId, subsidiaryId, cfg } = args;
+  const { report, rows, vendorId, subsidiaryId, cfg, currency } = args;
   const overrides = cfg.accountOverrides ?? {};
   const items = rows.map((r) => {
     const gl = r.glCode?.trim();
@@ -136,7 +137,7 @@ export function buildVendorBillInput(args: {
     tranDate: isoDate(report.date),
     memo: report.name,
     approvalStatus: cfg.approvalStatus ?? "approved",
-    currency: { refName: "CAD" },
+    currency: { refName: currency },
     expense: { items },
   };
 }

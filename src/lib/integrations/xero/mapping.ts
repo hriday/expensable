@@ -110,8 +110,9 @@ export function buildInvoiceInput(args: {
   receipts: ExportRow[];
   contactId: string;
   cfg: XeroLiveConfig;
+  currency: string;
 }): XeroInvoiceInput {
-  const { report, receipts, contactId, cfg } = args;
+  const { report, receipts, contactId, cfg, currency } = args;
   const overrides = cfg.accountOverrides ?? {};
 
   const lineItems = receipts.map((receipt) => {
@@ -133,7 +134,7 @@ export function buildInvoiceInput(args: {
     Type: "ACCPAY",
     Contact: { ContactID: contactId },
     Date: isoDate(report.date),
-    CurrencyCode: "CAD",
+    CurrencyCode: currency,
     Reference: report.name,
     Status: "AUTHORISED",
     LineItems: lineItems,

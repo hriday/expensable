@@ -106,6 +106,7 @@ describe("buildInvoiceInput", () => {
       report: { name: "August Expenses", date: new Date("2026-08-15T00:00:00.000Z") },
       receipts,
       contactId: "contact-1",
+      currency: "CAD",
       cfg: baseCfg,
     }) as Record<string, unknown>;
 
@@ -126,12 +127,24 @@ describe("buildInvoiceInput", () => {
     expect(lines[1].UnitAmount).toBe(45.5);
   });
 
+  it("uses the passed currency as CurrencyCode", () => {
+    const invoice = buildInvoiceInput({
+      report: { name: "r", date: new Date("2026-01-01") },
+      receipts: [row({ glCode: "429" })],
+      contactId: "contact-1",
+      cfg: baseCfg,
+      currency: "EUR",
+    }) as Record<string, unknown>;
+    expect(invoice.CurrencyCode).toBe("EUR");
+  });
+
   it("applies account overrides to AccountCode", () => {
     const receipts = [row({ glCode: "429" })];
     const invoice = buildInvoiceInput({
       report: { name: "August Expenses", date: new Date("2026-08-15") },
       receipts,
       contactId: "contact-1",
+      currency: "CAD",
       cfg: { ...baseCfg, accountOverrides: { "429": "999" } },
     }) as Record<string, unknown>;
     const lines = invoice.LineItems as Array<Record<string, unknown>>;
@@ -144,6 +157,7 @@ describe("buildInvoiceInput", () => {
       report: { name: "August Expenses", date: new Date("2026-08-15") },
       receipts,
       contactId: "contact-1",
+      currency: "CAD",
       cfg: baseCfg,
     }) as Record<string, unknown>;
     const lines = invoice.LineItems as Array<Record<string, unknown>>;
@@ -156,6 +170,7 @@ describe("buildInvoiceInput", () => {
       report: { name: "August Expenses", date: new Date("2026-08-15") },
       receipts,
       contactId: "contact-1",
+      currency: "CAD",
       cfg: { ...baseCfg, defaultTaxType: "INPUT2" },
     }) as Record<string, unknown>;
     const lines = invoice.LineItems as Array<Record<string, unknown>>;
@@ -168,6 +183,7 @@ describe("buildInvoiceInput", () => {
       report: { name: "August Expenses", date: new Date("2026-08-15") },
       receipts,
       contactId: "contact-1",
+      currency: "CAD",
       cfg: baseCfg,
     }) as Record<string, unknown>;
     const lines = invoice.LineItems as Array<Record<string, unknown>>;

@@ -26,6 +26,7 @@ import { db } from "@/lib/db";
 import type { ExportContext, ExportConfigField } from "@/lib/export/adapter";
 import type { LiveExportAdapter, PostResult } from "@/lib/integrations/live-adapter";
 import { loadExportRows } from "@/lib/export/rows";
+import { homeCurrencyOf } from "@/lib/settings";
 import { qboClientForActiveConnection, type QboClient } from "@/lib/integrations/quickbooks/client";
 import {
   resolveAccounts,
@@ -165,19 +166,10 @@ async function postOne(
     return { reportId, ok: false, error: `report already exported: ${report.name}` };
   }
 
-  // Base-currency guard (v1: CAD only). The Bill is always booked in CAD (mapping.ts hardcodes
-  // CurrencyRef: CAD), which is only correct when the QBO company's base currency is CAD. The
-  // current QboClient exposes no CompanyInfo query, so the company base currency itself is NOT
-  // yet checkable here — we assert the app-side invariant we CAN see (homeCurrency must be CAD)
-  // and fail closed otherwise. Widen this to a real CompanyInfo check when the client grows one.
-  const home = ctx.settings.homeCurrency;
-  if (home && home.toUpperCase() !== "CAD") {
-    return {
-      reportId,
-      ok: false,
-      error: `QuickBooks live export requires a CAD base currency for v1 (home currency is ${home})`,
-    };
-  }
+  // The Bill is booked in the org's home currency (mapping.ts sets CurrencyRef from it). Amounts
+  // are already the FX-converted home amounts; the currency must be enabled on the QBO
+  // vendor/account or QBO rejects the create (surfaced as this report's failed PostResult).
+  const currency = homeCurrencyOf(ctx.settings);
 
   const rows = await loadExportRows([reportId]);
   if (rows.length === 0) {
@@ -205,6 +197,7 @@ async function postOne(
     vendorId,
     accountMap,
     cfg,
+    currency,
   });
 
   // Deterministic requestid — Intuit dedupes a retried create-bill by requestid within a

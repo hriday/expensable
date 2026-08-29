@@ -69,12 +69,14 @@ describe("buildVendorBillInput", () => {
       rows: [row(), row({ glCode: "500", department: null })],
       vendorId: "42", subsidiaryId: "1",
       cfg: { ...cfg, departmentMap: { ENG: "10" } },
+      currency: "EUR",
     }) as {
-      entity: { id: string }; subsidiary: { id: string }; approvalStatus: string;
+      entity: { id: string }; subsidiary: { id: string }; approvalStatus: string; currency: { refName: string };
       expense: { items: Array<{ account: { id: string }; amount: number; department?: { id: string } }> };
     };
     expect(bill.entity.id).toBe("42");
     expect(bill.subsidiary.id).toBe("1");
+    expect(bill.currency.refName).toBe("EUR");
     expect(bill.approvalStatus).toBe("approved");
     expect(bill.expense.items).toHaveLength(2);
     expect(bill.expense.items[0].account.id).toBe("500");

@@ -102,11 +102,12 @@ async function mkApprovedReport(glCode: string | null, ownerTag = "owner") {
   return { owner, report };
 }
 
-async function ctxFor(actorId: string, opts: { reexport?: boolean; config?: QboLiveConfig } = {}): Promise<ExportContext> {
+async function ctxFor(actorId: string, opts: { reexport?: boolean; config?: QboLiveConfig; homeCurrency?: string } = {}): Promise<ExportContext> {
   return {
-    // Pin homeCurrency to CAD so this file is deterministic regardless of any homeCurrency
-    // another db-suite file left in the shared AppSetting table (the v1 base-currency guard).
-    settings: { ...(await getSettings()), homeCurrency: "CAD" },
+    // Pin homeCurrency (default CAD) so this file is deterministic regardless of any homeCurrency
+    // another db-suite file left in the shared AppSetting table; overridable per-test to exercise
+    // the home-currency export.
+    settings: { ...(await getSettings()), homeCurrency: opts.homeCurrency ?? "CAD" },
     config: opts.config ?? ({ payeeMode: "single", singleVendorId: "42" } satisfies QboLiveConfig),
     actorId,
     reexport: opts.reexport ?? false,
@@ -147,6 +148,20 @@ describe("quickbooksOnlineAdapter.post", () => {
     expect(audits).toHaveLength(1);
     expect(audits[0].actorId).toBe(actor.id);
     expect(audits[0].detail).toMatchObject({ externalId: "42" });
+  });
+
+  it("posts in the org's home currency — a non-CAD home currency no longer rejects", async () => {
+    await ensureConnection();
+    const { report } = await mkApprovedReport("6000");
+    const actor = await mkUser("actor");
+    const { client } = makeMockClient();
+    const adapter = buildAdapter(async () => client);
+
+    const results = await adapter.post([report.id], await ctxFor(actor.id, { homeCurrency: "EUR" }));
+
+    expect(results[0].ok).toBe(true);
+    const bill = vi.mocked(client.createBill).mock.calls[0][0] as { CurrencyRef: { value: string } };
+    expect(bill.CurrencyRef.value).toBe("EUR");
   });
 
   it("self-dealing: rejects a report owned by the actor, no Bill, no ref, exportedAt null", async () => {

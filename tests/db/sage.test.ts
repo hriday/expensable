@@ -478,6 +478,37 @@ describe("buildSageExport", () => {
 // from rendered strings, so these tests derive the "current max seq for today" the same way
 // (a fresh DB query) rather than assuming a specific starting number - other tests earlier in
 // this file may already have assigned bill numbers for today.
+describe("buildSageExport: home currency", () => {
+  it("emits BASECURR/CURRENCY = the org home currency (EUR)", async () => {
+    const admin = await mkUser("hc-admin", Role.ADMIN);
+    const category = await mkCategory("hc", "6000");
+    const { report } = await mkApprovedReport({
+      ownerName: "Eve Owner",
+      reportName: `HC ${Math.random()}`,
+      decidedAt: new Date("2031-04-15T00:00:00.000Z"),
+      receipts: [{ merchant: "Cafe", reason: "Lunch", total: "100.00", categoryId: category.id }],
+    });
+    try {
+      await setSetting(admin.id, "homeCurrency", "EUR");
+      const { csv } = await buildSageExport([report.id]);
+      const withoutBom = csv.startsWith("﻿") ? csv.slice(1) : csv;
+      const lines = withoutBom.trim().split("\r\n");
+      const header = lines[0].split(",");
+      const bi = header.indexOf("BASECURR");
+      const ci = header.indexOf("CURRENCY");
+      expect(bi).toBeGreaterThanOrEqual(0);
+      for (const line of lines.slice(1)) {
+        const cells = line.split(",");
+        expect(cells[bi]).toBe("EUR");
+        expect(cells[ci]).toBe("EUR");
+      }
+    } finally {
+      // homeCurrency is a shared AppSetting — never leave it non-default for other db-suite files.
+      await db.appSetting.deleteMany({ where: { key: "homeCurrency" } });
+    }
+  });
+});
+
 describe("buildSageExport: BILL_NO (Plan 20)", () => {
   function todayCompact(): string {
     const now = new Date();

@@ -2,7 +2,7 @@ import { ExpenseReport, ReportStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { receiptCadAmount, receiptTaxCadTotal, round2 } from "@/lib/finance";
 import { toCsv, type CsvColumn } from "@/lib/csv";
-import { getSettings, getExportConfigField } from "@/lib/settings";
+import { getSettings, getExportConfigField, homeCurrencyOf } from "@/lib/settings";
 import { DEFAULT_BILL_NO_TEMPLATE, assignBillNumbers, isBillNoUniqueViolation } from "@/lib/sage-bill-no";
 
 // Kept re-exported from here (Task 4 extraction moved the definitions to sage-bill-no.ts) since
@@ -282,6 +282,8 @@ async function buildSageExportOnce(
     const exemptTaxDetail = getExportConfigField(settings, "sage-intacct", "taxDetailExempt")?.trim() || DEFAULT_EXEMPT_TAX_DETAIL;
     const taxableTaxDetail = getExportConfigField(settings, "sage-intacct", "taxDetailTaxable")?.trim() || null;
     const billNoTemplate = getExportConfigField(settings, "sage-intacct", "billNoTemplate")?.trim() || DEFAULT_BILL_NO_TEMPLATE;
+    // BASECURR/CURRENCY = the org home currency (default CAD when unset — a CAD org is unchanged).
+    const homeCurrency = homeCurrencyOf(settings);
 
     const hasTaxedLine = found.some((report) =>
       report.receipts.some((receipt) => receiptTaxCadTotal(receipt.taxes) > 0)
@@ -339,8 +341,8 @@ async function buildSageExportOnce(
         row.POSTING_DATE = mdy(decidedAt);
         row.CREATED_DATE = mdy(decidedAt);
         row.DESCRIPTION = report.name;
-        row.BASECURR = "CAD";
-        row.CURRENCY = "CAD";
+        row.BASECURR = homeCurrency;
+        row.CURRENCY = homeCurrency;
         row.LINE_NO = String(lineNo);
         row.MEMO = receipt.reason ?? "";
         row.ACCT_NO = receipt.category!.glCode!.trim();

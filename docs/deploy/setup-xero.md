@@ -127,3 +127,7 @@ XERO_CLIENT_SECRET=<Client secret from the same tab>
    invoice, and voiding it — run through [smoke-xero.md](./smoke-xero.md)
    against your Demo Company before ever pointing this at a production Xero
    organisation.
+
+## Currency
+
+Bills post in the org home currency (**Admin → Settings → Reporting currency**, default CAD). That currency must be enabled for the contact/account in Xero, or the post is rejected with Xero's own error.

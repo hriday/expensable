@@ -179,16 +179,19 @@ describe("netsuiteOnlineAdapter.post (multi-bill)", () => {
     expect(client.upsertVendorBill).not.toHaveBeenCalled();
   });
 
-  it("CAD guard: a non-CAD home currency rejects, no upsert", async () => {
+  it("posts in the org's home currency — a non-CAD home currency no longer rejects", async () => {
     await ensureConnection();
     const { report, subsidiaryMap } = await mkMultiEntityReport();
     const actor = await mkUser("actor");
     const cfg: NetSuiteLiveConfig = { payeeMode: "single", singleVendorId: "V1", subsidiaryMap };
     const client = fakeClient();
-    const results = await buildAdapter(async () => client).post([report.id], await baseCtx(actor.id, cfg, { homeCurrency: "USD" }));
-    expect(results[0].ok).toBe(false);
-    expect(results[0].error).toMatch(/CAD/);
-    expect(client.upsertVendorBill).not.toHaveBeenCalled();
+    const results = await buildAdapter(async () => client).post([report.id], await baseCtx(actor.id, cfg, { homeCurrency: "EUR" }));
+    expect(results[0].ok).toBe(true);
+    // Every subsidiary bill is booked in the home currency.
+    for (const call of vi.mocked(client.upsertVendorBill).mock.calls) {
+      expect((call[1] as { currency: { refName: string } }).currency.refName).toBe("EUR");
+    }
+    expect(client.upsertVendorBill).toHaveBeenCalled();
   });
 });
 

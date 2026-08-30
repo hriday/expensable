@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import type { ExportContext, ExportConfigField } from "@/lib/export/adapter";
 import type { LiveExportAdapter, PostResult } from "@/lib/integrations/live-adapter";
 import { loadExportRows } from "@/lib/export/rows";
+import { homeCurrencyOf } from "@/lib/settings";
 import { netsuiteClientForActiveConnection, type NetSuiteClient } from "@/lib/integrations/netsuite/client";
 import {
   groupBySubsidiary,
@@ -66,8 +67,10 @@ async function postOne(
   // an already-posted subsidiary is a safe no-op and only the missing ones get created.
   if (!ctx.reexport && report.exportedAt !== null) return { reportId, ok: false, error: `report already exported: ${report.name}` };
 
-  const home = ctx.settings.homeCurrency;
-  if (home && home.toUpperCase() !== "CAD") return { reportId, ok: false, error: `NetSuite live export requires a CAD base currency for v1 (home currency is ${home})` };
+  // Bills are booked in the org's home currency (same value for every subsidiary group). Amounts
+  // are already the FX-converted home amounts; the currency must be enabled for the vendor/account
+  // in NetSuite or the create is rejected (surfaced per group as a failed PostResult).
+  const currency = homeCurrencyOf(ctx.settings);
 
   const rows = await loadExportRows([reportId]);
   if (rows.length === 0) return { reportId, ok: false, error: `report has no approved receipts to export: ${report.name}` };
@@ -90,7 +93,7 @@ async function postOne(
   for (const [subsidiaryId, subRows] of groups) {
     const externalId = deriveExternalId(reportId, subsidiaryId, generation);
     try {
-      const bill = buildVendorBillInput({ report: { name: report.name, date: report.decidedAt ?? report.createdAt }, rows: subRows, vendorId, subsidiaryId, cfg });
+      const bill = buildVendorBillInput({ report: { name: report.name, date: report.decidedAt ?? report.createdAt }, rows: subRows, vendorId, subsidiaryId, cfg, currency });
       const ref = await client.upsertVendorBill(externalId, bill);
       attempts.push({ subsidiaryId, externalId, recordNo: ref.id });
     } catch (err) {

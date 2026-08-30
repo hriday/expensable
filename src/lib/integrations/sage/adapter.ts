@@ -13,7 +13,7 @@ import { db } from "@/lib/db";
 import type { ExportContext } from "@/lib/export/adapter";
 import type { LiveExportAdapter, PostResult } from "@/lib/integrations/live-adapter";
 import { loadExportRows } from "@/lib/export/rows";
-import { getExportConfigField } from "@/lib/settings";
+import { getExportConfigField, homeCurrencyOf } from "@/lib/settings";
 import { assignBillNo, DEFAULT_BILL_NO_TEMPLATE } from "@/lib/sage-bill-no";
 import { sageClientForActiveConnection } from "@/lib/integrations/sage/xml/gateway";
 import type { SageClient } from "@/lib/integrations/sage/client";
@@ -123,10 +123,10 @@ async function postOne(
     return { reportId, ok: false, error: `report already exported: ${report.name}` };
   }
 
-  const home = ctx.settings.homeCurrency;
-  if (home && home.toUpperCase() !== "CAD") {
-    return { reportId, ok: false, error: `Sage live export requires a CAD base currency for v1 (home currency is ${home})` };
-  }
+  // The bill posts in the org's home currency (basecurr = currency = homeCurrency). Amounts are
+  // already the FX-converted home amounts; the currency must exist in the Sage company or Intacct
+  // rejects create_bill (surfaced as this report's failed PostResult).
+  const currency = homeCurrencyOf(ctx.settings);
 
   const rows = await loadExportRows([reportId]);
   if (rows.length === 0) return { reportId, ok: false, error: `report has no approved receipts to export: ${report.name}` };
@@ -160,6 +160,7 @@ async function postOne(
             action: cfg.postingMode ?? "Submit",
             cfg,
             taxDetail: taxDetail(ctx),
+            currency,
           }),
         )
       ).recordNo;

@@ -18,6 +18,7 @@ export type SageBillInput = {
   vendorId: string;
   billNo: string;
   externalId: string; // persistent idempotency/dedup handle (deriveExternalId)
+  currency: string; // basecurr/currency for create_bill — the org home currency (uppercase)
   postingDate: Date;
   createdDate: Date;
   description: string;

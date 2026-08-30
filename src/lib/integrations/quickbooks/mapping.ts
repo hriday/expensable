@@ -110,8 +110,9 @@ export function buildBillInput(args: {
   vendorId: string;
   accountMap: Map<string, string>;
   cfg: QboLiveConfig;
+  currency: string;
 }): QboBillInput {
-  const { report, receipts, vendorId, accountMap, cfg } = args;
+  const { report, receipts, vendorId, accountMap, cfg, currency } = args;
 
   const lines = receipts.map((receipt) => {
     const accountId = receipt.glCode !== null ? accountMap.get(receipt.glCode) : undefined;
@@ -132,7 +133,7 @@ export function buildBillInput(args: {
   const bill: Record<string, unknown> = {
     VendorRef: { value: vendorId },
     TxnDate: isoDate(report.date),
-    CurrencyRef: { value: "CAD" },
+    CurrencyRef: { value: currency },
     PrivateNote: report.name,
     GlobalTaxCalculation: "TaxExcluded",
     Line: lines,

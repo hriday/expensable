@@ -4,7 +4,13 @@ import { setSetting } from "@/lib/settings";
 import { exportConfig, CONFIG_SCHEMA_VERSION } from "@/lib/config-io";
 
 const db = new PrismaClient();
-afterAll(() => db.$disconnect());
+afterAll(async () => {
+  // This file writes homeCurrency (a shared, non-clearable AppSetting) to the DB. Delete it so it
+  // doesn't leak a non-default value into other db-suite files that read it (e.g. the Sage golden
+  // CSV, which is a byte-identical guard keyed on BASECURR/CURRENCY = home currency).
+  await db.appSetting.deleteMany({ where: { key: "homeCurrency" } });
+  await db.$disconnect();
+});
 
 function uniqueCode(prefix: string): string {
   return `${prefix}${Math.floor(Math.random() * 1_000_000)}`;

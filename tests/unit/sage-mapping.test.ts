@@ -94,9 +94,11 @@ describe("buildBillInput", () => {
       action: "Submit",
       cfg: { payeeMode: "per-employee" },
       taxDetail: noTax,
+      currency: "EUR",
     });
     expect(input.vendorId).toBe("Jane Doe");
     expect(input.billNo).toBe("20260827-000-EXP");
+    expect(input.currency).toBe("EUR");
     expect(input.action).toBe("Submit");
     expect(input.description).toBe("Aug");
     expect(input.lines).toHaveLength(1);

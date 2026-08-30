@@ -51,6 +51,7 @@ describe("SageXmlClient", () => {
       postingDate: new Date("2026-08-27T00:00:00Z"),
       createdDate: new Date("2026-08-27T00:00:00Z"),
       description: "August expenses",
+      currency: "EUR",
       action: "Submit",
       lines: [
         { glAccountNo: "6000", amount: 42.5, memo: "Lunch", locationId: "CA", departmentId: "ENG", taxDetailId: "GST", taxAmount: 2.13 },
@@ -58,6 +59,8 @@ describe("SageXmlClient", () => {
     });
 
     expect(res.recordNo).toBe("555");
+    expect(bodies[1]).toContain("<basecurr>EUR</basecurr>");
+    expect(bodies[1]).toContain("<currency>EUR</currency>");
     // First request mints a session with login creds; the second (createBill) reuses sessionid.
     expect(bodies[0]).toContain("<getAPISession/>");
     expect(bodies[0]).toContain("<companyid>CO</companyid>");

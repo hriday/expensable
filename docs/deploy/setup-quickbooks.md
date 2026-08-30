@@ -133,3 +133,7 @@ QBO_ENVIRONMENT=sandbox   # or "production"
    Bill, and voiding it — run through
    [smoke-quickbooks.md](./smoke-quickbooks.md) against a sandbox company
    before ever pointing this at production.
+
+## Currency
+
+Bills post in the org home currency (**Admin → Settings → Reporting currency**, default CAD). Enable Multicurrency in QuickBooks and set the vendor/account to that currency, or the post is rejected with QuickBooks' own error.

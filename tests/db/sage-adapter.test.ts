@@ -228,18 +228,17 @@ describe("sageIntacctLiveAdapter.post", () => {
     expect(ref!.externalId).toBe("999");
   });
 
-  it("CAD guard: a non-CAD home currency rejects the report and never calls createBill", async () => {
+  it("posts in the org's home currency — a non-CAD home currency no longer rejects", async () => {
     await ensureConnection();
     const { report } = await mkApprovedReportWithReceipt("6000");
     const actor = await mkUser("actor");
     const client = fakeClient();
     const adapter = buildAdapter(async () => client);
 
-    const results = await adapter.post([report.id], await baseCtx(actor.id, { homeCurrency: "USD" }));
+    const results = await adapter.post([report.id], await baseCtx(actor.id, { homeCurrency: "EUR" }));
 
-    expect(results[0].ok).toBe(false);
-    expect(results[0].error).toMatch(/CAD/);
-    expect(client.createBill).not.toHaveBeenCalled();
+    expect(results[0].ok).toBe(true);
+    expect(vi.mocked(client.createBill).mock.calls[0][0].currency).toBe("EUR");
   });
 });
 

@@ -24,7 +24,12 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.appSetting.deleteMany({ where: { key: { in: ["exportConfig", "activeExportTarget"] } } });
+  // homeCurrency is included: this is a byte-identical golden guard, so it must pin every input
+  // that feeds the CSV. With homeCurrency now a real setting, a leak from another db-suite file
+  // (which runs in the same worker) would flip BASECURR/CURRENCY off CAD and break the byte match.
+  await db.appSetting.deleteMany({
+    where: { key: { in: ["exportConfig", "activeExportTarget", "homeCurrency"] } },
+  });
 });
 
 async function setSageConfig(actorId: string, patch: Record<string, string>) {

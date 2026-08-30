@@ -116,6 +116,8 @@ export class SageXmlClient implements SageClient {
       `<dateposted><year>${posting.year}</year><month>${posting.month}</month><day>${posting.day}</day></dateposted>` +
       `<billno>${escapeXml(input.billNo)}</billno>` +
       `<externalid>${escapeXml(input.externalId)}</externalid>` +
+      `<basecurr>${escapeXml(input.currency)}</basecurr>` +
+      `<currency>${escapeXml(input.currency)}</currency>` +
       `<action>${input.action}</action>` +
       `<description>${escapeXml(input.description)}</description>` +
       `<billitems>${lines}</billitems>` +

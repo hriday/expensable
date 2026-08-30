@@ -235,6 +235,13 @@ export function getExportConfigField(settings: Settings, targetId: ExportTargetI
   return typeof value === "string" ? value : null;
 }
 
+// The org's reporting currency for accounting exports — uppercased, defaulting to CAD when
+// unset so a CAD (or never-configured) org is byte-for-byte unchanged. The single source of
+// truth every export path (live connectors + Sage CSV) reads instead of a hardcoded "CAD".
+export function homeCurrencyOf(settings: Pick<Settings, "homeCurrency">): string {
+  return (settings.homeCurrency ?? "").toUpperCase() || "CAD";
+}
+
 // mergeExportConfigTarget: builds the JSON string to write back to the exportConfig setting
 // after patching a single target's fields, preserving every other target untouched. Used by
 // the finance rules route (per-target config object, adapter-validated) and the admin settings
